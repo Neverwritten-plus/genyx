@@ -8,6 +8,12 @@ the frozen CLIP text tower that turns a prompt into an embedding.
 The model trains on CPU today and is configured so that moving to a GPU is a
 change of preset, not a change of code.
 
+> **Train it for free.** The fastest route to a decent model is the Colab
+> notebook in [`notebooks/honey_train_colab.ipynb`](notebooks/honey_train_colab.ipynb):
+> a free T4 is roughly 30× faster than the 2-core CPU this was written on, and
+> the notebook mirrors every checkpoint to Drive so a disconnected session
+> resumes instead of restarting. No account, key or payment is required.
+
 ## Architecture
 
 Two stages, trained in order.
@@ -58,7 +64,7 @@ schedule, epsilon prediction, and a DDIM sampler with classifier-free guidance.
 
 ```
 honey/
-  config.py            dataclass configs + the cpu_tiny / gpu_base presets
+  config.py            dataclass configs + the cpu_tiny / cpu_base / gpu presets
   models/
     vae.py             stage-1 video autoencoder
     unet3d.py          stage-2 text-conditioned 3D U-Net
@@ -72,7 +78,15 @@ honey/
   train_diffusion.py   stage-2 training
   sample.py            text -> video sampling CLI
   evaluate.py          measures how much the model actually uses the prompt
+  evaluate_vae.py      measures how well the autoencoder reconstructs frames
   runner.py            CLI the Next.js route talks to (status + sample)
+  scripts/
+    train_pipeline.sh  VAE then diffusion, unattended, on CPU
+    train_gpu.py       the same pipeline on a cloud GPU, mirrored to Drive
+    fetch_ucf101.py    downloads and unpacks UCF-101 (public, no key needed)
+    track_vae_quality.sh  logs reconstruction quality during training
+  notebooks/
+    honey_train_colab.ipynb   one-click free-GPU training
 ```
 
 ## Setup
@@ -91,29 +105,16 @@ Training uses UCF-101. The full corpus (13,320 clips across 101 action
 classes) is not committed; download and extract it with:
 
 ```bash
-curl -L -o honey/data/UCF-101.zip \
-  https://huggingface.co/datasets/quchenyuan/UCF101-ZIP/resolve/main/UCF-101.zip
-python3 -c "
-import zipfile
-zipfile.ZipFile('honey/data/UCF-101.zip').extractall('honey/data/extracted')"
-rm honey/data/UCF-101.zip
+python3 -m honey.scripts.fetch_ucf101
 ```
 
-A 400-video subset is also available for quick runs, and downloads much
-faster:
+The script pulls a public 6.9 GB zip from the Hugging Face hub, unpacks it and
+prints the directory to point `--train-dir` at. `--subset` fetches a 170 MB
+version instead, which is enough to smoke-test the pipeline but not to train a
+model that generalises — a model trained on a few hundred videos memorises them
+and ignores the prompt.
 
-```bash
-curl -L -o honey/data/UCF101_subset.tar.gz \
-  https://huggingface.co/datasets/sayakpaul/ucf101-subset/resolve/main/UCF101_subset.tar.gz
-tar xf honey/data/UCF101_subset.tar.gz -C honey/data/extracted
-```
-
-Note the `.gz` extension is misleading — the archive is a plain tar.
-
-Corpus size matters more than anything else here. A model trained on 400
-videos memorises them: it reaches a low loss, produces plausible-looking
-output, and ignores the prompt entirely. The same architecture trained on the
-full corpus has to read the caption to make progress.
+Both sources are public: no account, no API key, no payment.
 
 ## Training
 
@@ -130,24 +131,44 @@ procedurally generated clips instead of the dataset.
 
 Both scripts log to `honey/checkpoints/*_train.jsonl` and checkpoint to
 `honey/checkpoints/*_last.pt`. `--resume <path>` continues an interrupted run.
+The learning rate warms up and then decays on a cosine schedule, which matters
+for long runs: a constant rate keeps the weights bouncing and the final
+reconstruction stays soft.
+
+### Training on a free GPU
+
+```bash
+python3 -m honey.scripts.train_gpu --drive /content/drive/MyDrive/honey
+```
+
+This runs the VAE and then the diffusion model, mirroring every checkpoint to
+the given directory. A free Colab or Kaggle session is killed after a few
+hours, and the mirror is what makes that survivable: restarting the script
+resumes from the last saved checkpoint instead of from scratch.
+
+`notebooks/honey_train_colab.ipynb` wraps the same command in a notebook that
+also downloads UCF-101, measures the reconstruction quality and samples a clip.
 
 ### Presets
 
-| | `cpu_tiny` | `cpu_base` | `gpu_base` |
-|---|---|---|---|
-| Corpus | 400 clips | 13,320 clips | whatever you point it at |
-| Resolution | 64x64 | 64x64 | 256x256 |
-| Frames | 8 | 8 | 16 |
-| U-Net channels | 48 | 64 | 320 |
-| Attention levels | 1 | 0, 1 | 1, 2, 3 |
-| Diffusion steps | 200 | 200 | 1000 |
-| Batch size | 2 | 4 | 2 |
-| Mixed precision | off | off | on |
+| | `cpu_tiny` | `cpu_base` | `gpu_colab` | `gpu_base` |
+|---|---|---|---|---|
+| Corpus | 400 clips | 13,320 clips | 13,320 clips | whatever you point it at |
+| Resolution | 64x64 | 64x64 | 128x128 | 256x256 |
+| Frames | 8 | 8 | 16 | 16 |
+| U-Net channels | 48 | 64 | 128 | 320 |
+| Attention levels | 1 | 0, 1 | 0, 1 | 1, 2, 3 |
+| Diffusion steps | 200 | 200 | 200 | 1000 |
+| Batch size | 2 | 4 | 4 | 2 |
+| Mixed precision | off | off | on | on |
 
 `cpu_tiny` is sized for quick smoke runs. `cpu_base` is the real training
-configuration on this machine. `gpu_base` is the shape to train when a GPU is
-available; the code paths are identical apart from device placement and
-mixed precision.
+configuration on this machine. `gpu_colab` is sized for a free 16 GB T4. The
+`gpu_base` shape assumes a modern datacenter GPU; the code paths are identical
+apart from device placement and mixed precision.
+
+`--resolution`, `--frames`, `--batch-size`, `--lr` and `--steps` override the
+preset, so one preset can cover a range of hardware.
 
 ## Evaluating
 
@@ -158,8 +179,21 @@ python3 -m honey.evaluate --preset cpu_base --unet honey/checkpoints/cpu_base/di
 A diffusion model can reach a low loss while ignoring the prompt completely.
 This script reports the noise-prediction loss against the *correct* caption, a
 *mismatched* caption and an *empty* caption: only a model that reads the
-prompt scores strictly better on the correct one. It also writes a contact
-sheet per prompt so the result can be inspected by eye.
+prompt scores strictly better on the correct one. The comparison is paired —
+the same noisy latent and the same noise for every caption — so the number has
+an error bar instead of being a comparison of two noisy means. It also writes
+a contact sheet per prompt so the result can be inspected by eye.
+
+The autoencoder gets its own check:
+
+```bash
+python3 -m honey.evaluate_vae --checkpoint honey/checkpoints/vae_q/vae_last.pt
+```
+
+It reports the reconstruction MAE and how much contrast survives the round
+trip. This is the number to watch during training: the decoder sets the
+sharpness ceiling for everything downstream, so a diffusion model cannot look
+better than the autoencoder that decodes its output.
 
 ## Sampling
 
@@ -170,9 +204,10 @@ python3 -m honey.sample --prompt "a bouncing ball" --steps 50 --guidance 3.0
 The result is written to `honey/samples/output.mp4` (H.264 via the bundled
 PyAV ffmpeg).
 
-## Presets
-
-See the preset table above — `cpu_tiny`, `cpu_base` and `gpu_base`.
+`--frames` and `--fps` control the clip length, and `--scale` applies a
+Lanczos upscale to the decoded frames. The model decodes at 64x64, and the
+upscale only makes that resolution presentable — it adds no detail that the
+model did not produce.
 
 ## Web app
 
@@ -182,7 +217,7 @@ checkpoint paths:
 
 ```
 GET  /api/honey/status   -> {"ready": true, "vaeCheckpoint": true, ...}
-POST /api/honey          -> { prompt, steps, guidance, seed } -> video/mp4
+POST /api/honey          -> { prompt, steps, guidance, seed, frames, fps, scale } -> video/mp4
 ```
 
 The browser studio tab remains the instant path and needs none of this.
@@ -198,8 +233,15 @@ The browser studio tab remains the instant path and needs none of this.
 | Sampling | ~9 DDIM steps/s, a 30-step 8-frame clip in ~7 s end to end |
 
 The trained autoencoder reconstructs real UCF101 frames with recognisable
-structure — a face, a hand, the background — but heavily smoothed. That is
-what 1.1M parameters and 800 steps buys on a CPU.
+structure — a face, a hand, the background — but heavily smoothed. Measured on
+held-out clips: reconstruction MAE 43.8 (0-255 scale) and **44 % of the
+original contrast preserved**. That contrast loss is why sampled clips look
+like noise rather than footage: the diffusion model may be doing its job and
+the decoder is still throwing the picture away.
+
+Training the decoder for 8000 steps with a cosine-decayed learning rate is
+the single highest-value change available on this hardware, because every
+sample is decoded by it.
 
 ## What to expect
 

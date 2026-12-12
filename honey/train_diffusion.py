@@ -24,6 +24,7 @@ from .models.text_encoder import TextEncoder
 from .models.unet3d import UNet3D
 from .models.vae import VideoVAE
 from .train_utils import (
+    autocast,
     EMA,
     Timer,
     format_metrics,
@@ -32,6 +33,7 @@ from .train_utils import (
     save_checkpoint,
     seed_everything,
     cosine_lr,
+    make_scaler,
     warmup_lr,
     write_jsonl,
 )
@@ -146,6 +148,8 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--lr", type=float, default=None)
     parser.add_argument("--synthetic", action="store_true")
+    parser.add_argument("--resolution", type=int, default=None, help="training resolution")
+    parser.add_argument("--frames", type=int, default=None, help="frames per clip")
     parser.add_argument("--vae", default=None, help="path to a trained VAE checkpoint")
     parser.add_argument("--output", default=None)
     parser.add_argument("--resume", default=None)
@@ -179,6 +183,10 @@ def main() -> None:
         cfg.train.batch_size = args.batch_size
     if args.lr is not None:
         cfg.train.lr = args.lr
+    if args.resolution is not None:
+        cfg.data.resolution = args.resolution
+    if args.frames is not None:
+        cfg.data.frames = args.frames
     if args.output:
         cfg.train.checkpoint_dir = args.output
     if args.text_lr_multiplier is not None:
@@ -256,6 +264,9 @@ def main() -> None:
         weight_decay=cfg.train.weight_decay,
     )
     ema = EMA(unet, cfg.train.ema_decay)
+    scaler = make_scaler(device, cfg.train.mixed_precision)
+    if cfg.train.mixed_precision:
+        print(f"[honey] mixed precision: {scaler.is_enabled()}")
 
     ckpt_dir = Path(cfg.train.checkpoint_dir)
     log_path = ckpt_dir / "diffusion_train.jsonl"
@@ -282,7 +293,7 @@ def main() -> None:
                 group["lr"] = lr * group.get("lr_scale", 1.0)
 
             video = batch["video"].to(device)
-            with torch.no_grad():
+            with torch.no_grad(), autocast(device, cfg.train.mixed_precision):
                 latents = vae.encode(video)
                 latents = latents.float()
 
@@ -306,14 +317,17 @@ def main() -> None:
             noise = torch.randn_like(latents)
             x_t = diffusion.q_sample(latents, t, noise)
 
-            model_out = unet(x_t, t, context)
-            loss = torch.nn.functional.mse_loss(model_out, noise) / accum
+            with autocast(device, cfg.train.mixed_precision):
+                model_out = unet(x_t, t, context)
+                loss = torch.nn.functional.mse_loss(model_out, noise) / accum
 
-            loss.backward()
+            scaler.scale(loss).backward()
             if (step + 1) % accum == 0:
                 if cfg.train.grad_clip > 0:
+                    scaler.unscale_(optimizer)
                     torch.nn.utils.clip_grad_norm_(unet.parameters(), cfg.train.grad_clip)
-                optimizer.step()
+                scaler.step(optimizer)
+                scaler.update()
                 optimizer.zero_grad(set_to_none=True)
             ema.update(unet)
 

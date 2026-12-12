@@ -21,6 +21,7 @@ from .config import get_config
 from .data.dataset import SyntheticVideoDataset, VideoClipDataset
 from .models.vae import VideoVAE
 from .train_utils import (
+    autocast,
     EMA,
     Timer,
     format_metrics,
@@ -29,6 +30,7 @@ from .train_utils import (
     save_checkpoint,
     seed_everything,
     cosine_lr,
+    make_scaler,
     warmup_lr,
     write_jsonl,
 )
@@ -59,6 +61,8 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--lr", type=float, default=None)
     parser.add_argument("--synthetic", action="store_true")
+    parser.add_argument("--resolution", type=int, default=None, help="training resolution")
+    parser.add_argument("--frames", type=int, default=None, help="frames per clip")
     parser.add_argument("--output", default=None)
     parser.add_argument("--resume", default=None)
     args = parser.parse_args()
@@ -74,6 +78,10 @@ def main() -> None:
         cfg.train.batch_size = args.batch_size
     if args.lr is not None:
         cfg.train.lr = args.lr
+    if args.resolution is not None:
+        cfg.data.resolution = args.resolution
+    if args.frames is not None:
+        cfg.data.frames = args.frames
     if args.output:
         cfg.train.checkpoint_dir = args.output
 
@@ -105,6 +113,9 @@ def main() -> None:
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=cfg.train.lr, weight_decay=cfg.train.weight_decay)
     ema = EMA(model, cfg.train.ema_decay)
+    scaler = make_scaler(device, cfg.train.mixed_precision)
+    if cfg.train.mixed_precision:
+        print(f"[honey] mixed precision: {scaler.is_enabled()}")
 
     ckpt_dir = Path(cfg.train.checkpoint_dir)
     log_path = ckpt_dir / "vae_train.jsonl"
@@ -130,13 +141,16 @@ def main() -> None:
                 group["lr"] = lr
 
             video = batch["video"].to(device)
-            loss, metrics = model.loss(video)
+            with autocast(device, cfg.train.mixed_precision):
+                loss, metrics = model.loss(video)
 
             optimizer.zero_grad(set_to_none=True)
-            loss.backward()
+            scaler.scale(loss).backward()
             if cfg.train.grad_clip > 0:
+                scaler.unscale_(optimizer)
                 torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.train.grad_clip)
-            optimizer.step()
+            scaler.step(optimizer)
+            scaler.update()
             ema.update(model)
 
             step += 1

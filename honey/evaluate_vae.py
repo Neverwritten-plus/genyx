@@ -35,10 +35,12 @@ def main() -> None:
     device = torch.device(args.device if args.device != "auto" else cfg.train.device)
 
     dataset = build_dataset(cfg, args.synthetic)
+    # Deterministic order: the same clips are scored every time, so numbers
+    # from different checkpoints can be compared directly.
     loader = DataLoader(
         dataset,
         batch_size=args.batch_size,
-        shuffle=True,
+        shuffle=False,
         num_workers=2,
         drop_last=True,
     )

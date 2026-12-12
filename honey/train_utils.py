@@ -7,6 +7,7 @@ import math
 import os
 import random
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +30,36 @@ def pick_device(requested: str = "auto") -> torch.device:
     if requested.startswith("cuda") and not torch.cuda.is_available():
         return torch.device("cpu")
     return torch.device(requested)
+
+
+class autocast:
+    """`torch.autocast` when the device is CUDA and AMP is enabled, else a no-op.
+
+    Mixed precision roughly doubles the speed on a T4, which is what makes a
+    free GPU session long enough to actually train the model.
+    """
+
+    def __init__(self, device: torch.device, enabled: bool = False):
+        self.enabled = bool(enabled) and device.type == "cuda"
+        self._context = (
+            torch.autocast(device_type="cuda", dtype=torch.float16)
+            if self.enabled
+            else nullcontext()
+        )
+
+    def __enter__(self):
+        return self._context.__enter__()
+
+    def __exit__(self, *exc_info):
+        return self._context.__exit__(*exc_info)
+
+
+def make_scaler(device: torch.device, enabled: bool = False):
+    """A gradient scaler for AMP; a disabled one on CPU."""
+
+    if enabled and device.type == "cuda":
+        return torch.amp.GradScaler("cuda")
+    return torch.amp.GradScaler("cuda", enabled=False)
 
 
 class EMA:

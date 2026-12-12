@@ -307,10 +307,69 @@ def gpu_base() -> Config:
     )
 
 
+def gpu_colab() -> Config:
+    """A configuration that fits a free Colab/Kaggle T4 (16 GB).
+
+    The `gpu_base` preset assumes a modern datacenter GPU: 256x256 frames,
+    a 320-channel U-Net and a 1000-step schedule. A free T4 is far smaller,
+    so this preset trades resolution and width for speed: 128x128, 16 frames,
+    a 128-channel U-Net and the same 512-dimensional CLIP text context the
+    rest of the pipeline uses.
+    """
+
+    return Config(
+        name="honey_gpu_colab",
+        vae=VAEConfig(
+            latent_channels=4,
+            base_channels=64,
+            channel_multipliers=(1, 2, 2),
+            num_res_blocks=2,
+            spatial_downsample=4,
+            temporal_downsample=2,
+            groups=16,
+        ),
+        unet=UNetConfig(
+            model_channels=128,
+            channel_multipliers=(1, 2, 2),
+            num_res_blocks=2,
+            attention_levels=(0, 1),
+            num_heads=8,
+            num_layers=2,
+            context_dim=512,
+            dropout=0.1,
+            groups=16,
+        ),
+        diffusion=DiffusionConfig(timesteps=200, text_drop_rate=0.3),
+        data=DataConfig(
+            resolution=128,
+            frames=16,
+            frame_stride=4,
+            train_dir="honey/data/extracted/UCF-101",
+            samples_per_epoch=100000,
+            num_workers=8,
+        ),
+        train=TrainConfig(
+            stage="diffusion",
+            batch_size=4,
+            max_steps=100000,
+            lr=2e-4,
+            warmup_steps=500,
+            log_every=50,
+            save_every=1000,
+            sample_every=2000,
+            num_workers=8,
+            device="cuda",
+            mixed_precision=True,
+            text_lr_multiplier=40,
+        ),
+    )
+
+
 PRESETS = {
     "cpu_tiny": cpu_tiny,
     "cpu_base": cpu_base,
     "gpu_base": gpu_base,
+    "gpu_colab": gpu_colab,
 }
 
 
