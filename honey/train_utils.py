@@ -114,6 +114,22 @@ def warmup_lr(step: int, base_lr: float, warmup_steps: int) -> float:
     return base_lr
 
 
+def cosine_lr(step: int, base_lr: float, warmup_steps: int, max_steps: int, min_lr: float = 0.0) -> float:
+    """Warmup followed by cosine decay to `min_lr` at `max_steps`.
+
+    A long CPU run needs the decay: a constant learning rate keeps bouncing
+    the weights around and the final reconstruction stays soft.
+    """
+
+    if warmup_steps > 0 and step < warmup_steps:
+        return base_lr * (step + 1) / warmup_steps
+    if max_steps <= warmup_steps:
+        return base_lr
+    progress = min(max((step - warmup_steps) / (max_steps - warmup_steps), 0.0), 1.0)
+    cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
+    return min_lr + (base_lr - min_lr) * cosine
+
+
 def count_parameters(model: nn.Module) -> int:
     return sum(p.numel() for p in model.parameters())
 

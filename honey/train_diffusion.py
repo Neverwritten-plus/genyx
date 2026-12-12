@@ -31,6 +31,7 @@ from .train_utils import (
     pick_device,
     save_checkpoint,
     seed_everything,
+    cosine_lr,
     warmup_lr,
     write_jsonl,
 )
@@ -149,6 +150,18 @@ def main() -> None:
     parser.add_argument("--output", default=None)
     parser.add_argument("--resume", default=None)
     parser.add_argument(
+        "--text-lr-multiplier",
+        type=float,
+        default=None,
+        help="learning-rate multiplier for the text pathway",
+    )
+    parser.add_argument(
+        "--text-drop-rate",
+        type=float,
+        default=None,
+        help="fraction of clips trained unconditionally (classifier-free guidance)",
+    )
+    parser.add_argument(
         "--fit-text-stats",
         action="store_true",
         help="recompute the CLIP text standardisation statistics",
@@ -168,6 +181,10 @@ def main() -> None:
         cfg.train.lr = args.lr
     if args.output:
         cfg.train.checkpoint_dir = args.output
+    if args.text_lr_multiplier is not None:
+        cfg.train.text_lr_multiplier = args.text_lr_multiplier
+    if args.text_drop_rate is not None:
+        cfg.diffusion.text_drop_rate = args.text_drop_rate
 
     seed_everything(cfg.train.seed)
     device = pick_device(args.device if args.device != "auto" else cfg.train.device)
@@ -258,7 +275,9 @@ def main() -> None:
                 done = True
                 break
 
-            lr = warmup_lr(step, cfg.train.lr, cfg.train.warmup_steps)
+            lr = cosine_lr(
+                step, cfg.train.lr, cfg.train.warmup_steps, cfg.train.max_steps
+            )
             for group in optimizer.param_groups:
                 group["lr"] = lr * group.get("lr_scale", 1.0)
 

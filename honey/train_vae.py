@@ -28,6 +28,7 @@ from .train_utils import (
     pick_device,
     save_checkpoint,
     seed_everything,
+    cosine_lr,
     warmup_lr,
     write_jsonl,
 )
@@ -122,7 +123,9 @@ def main() -> None:
                 done = True
                 break
 
-            lr = warmup_lr(step, cfg.train.lr, cfg.train.warmup_steps)
+            lr = cosine_lr(
+                step, cfg.train.lr, cfg.train.warmup_steps, cfg.train.max_steps
+            )
             for group in optimizer.param_groups:
                 group["lr"] = lr
 

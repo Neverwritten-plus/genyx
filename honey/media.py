@@ -66,6 +66,29 @@ def save_frame_grid(path: str | Path, frames: np.ndarray, columns: int = 4) -> P
     return path
 
 
+def upscale_frames(frames: np.ndarray | list[np.ndarray], scale: int) -> np.ndarray:
+    """Lanczos-upscale decoded frames.
+
+    The model decodes at 64x64, which the browser would otherwise stretch with
+    bilinear filtering into a soft blob. Lanczos keeps the edges crisper; it
+    adds no new detail, it only presents what the model produced.
+    """
+
+    from PIL import Image
+
+    if scale <= 1:
+        return np.stack(frames) if isinstance(frames, list) else frames
+
+    stack = np.stack(frames) if isinstance(frames, list) else frames
+    height, width = stack.shape[1], stack.shape[2]
+    target = (width * scale, height * scale)
+    out = np.empty((stack.shape[0], height * scale, width * scale, 3), np.uint8)
+    for index, frame in enumerate(stack):
+        resized = Image.fromarray(frame).resize(target, Image.LANCZOS)
+        out[index] = np.asarray(resized)
+    return out
+
+
 def write_video(
     path: str | Path,
     frames: np.ndarray | list[np.ndarray],

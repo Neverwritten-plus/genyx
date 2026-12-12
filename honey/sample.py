@@ -20,7 +20,7 @@ import torch
 
 from .config import Config, get_config
 from .diffusion.schedule import GaussianDiffusion
-from .media import write_video
+from .media import upscale_frames, write_video
 from .models.text_encoder import TextEncoder
 from .models.unet3d import UNet3D
 from .models.vae import VideoVAE
@@ -138,6 +138,12 @@ def main() -> None:
         help="number of video frames to generate (rounded to the VAE temporal grid)",
     )
     parser.add_argument("--batch", type=int, default=1)
+    parser.add_argument(
+        "--scale",
+        type=int,
+        default=1,
+        help="Lanczos upscale factor applied to the decoded frames",
+    )
     parser.add_argument("--no-ema", action="store_true", help="use raw weights, not EMA")
     args = parser.parse_args()
 
@@ -217,7 +223,8 @@ def main() -> None:
         out_path = Path(args.output)
         if args.batch > 1:
             out_path = out_path.with_name(f"{out_path.stem}_{index}{out_path.suffix}")
-        written = write_video(out_path, clip, fps=args.fps)
+        scaled = upscale_frames(clip, args.scale)
+        written = write_video(out_path, scaled, fps=args.fps)
         print(f"[honey] wrote {written}")
 
 

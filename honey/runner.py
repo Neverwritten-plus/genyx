@@ -59,6 +59,7 @@ def sample(
     unet: Path | None = None,
     frames: int | None = None,
     fps: int = 8,
+    scale: int = 1,
     timeout: float = 1800.0,
 ) -> Path:
     """Run a text-to-video sample and return the written video path."""
@@ -86,6 +87,8 @@ def sample(
         device,
         "--fps",
         str(fps),
+        "--scale",
+        str(scale),
     ]
 
     if frames is not None:
@@ -131,6 +134,7 @@ def main() -> None:
     sample_parser.add_argument("--device", default="auto")
     sample_parser.add_argument("--frames", type=int, default=None)
     sample_parser.add_argument("--fps", type=int, default=8)
+    sample_parser.add_argument("--scale", type=int, default=1)
 
     args = parser.parse_args()
 
@@ -147,6 +151,7 @@ def main() -> None:
         device=args.device,
         frames=args.frames,
         fps=args.fps,
+        scale=args.scale,
     )
     print(path)
 
