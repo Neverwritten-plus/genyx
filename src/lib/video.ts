@@ -1,3 +1,7 @@
+import fixWebmDuration from "fix-webm-duration";
+
+import { createMusic, type Mood, type MusicTrack } from "@/lib/audio";
+
 export type Scene = {
   text: string;
   hue: number;
@@ -5,13 +9,6 @@ export type Scene = {
 };
 
 export type VideoStyle = "aurora" | "pulse" | "grid";
-
-export type VideoOptions = {
-  aspect: "16:9" | "9:16" | "1:1";
-  secondsPerScene: number;
-  style: VideoStyle;
-  showPrompt: boolean;
-};
 
 export const ASPECT_SIZES = {
   "16:9": { width: 1280, height: 720 },
@@ -72,6 +69,14 @@ export type RenderHandle = {
   cancel: () => void;
 };
 
+export type VideoOptions = {
+  aspect: "16:9" | "9:16" | "1:1";
+  secondsPerScene: number;
+  style: VideoStyle;
+  showPrompt: boolean;
+  mood: Mood | null;
+};
+
 export function renderVideo(
   scenes: Scene[],
   options: VideoOptions,
@@ -88,94 +93,131 @@ export function renderVideo(
   let raf = 0;
   let recorder: MediaRecorder | null = null;
   let stream: MediaStream | null = null;
+  let music: MusicTrack | null = null;
+  let recordStart = 0;
 
-  const promise = new Promise<Blob>((resolve, reject) => {
+  const promise = (async () => {
     const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
       ? "video/webm;codecs=vp9"
       : MediaRecorder.isTypeSupported("video/webm")
         ? "video/webm"
         : "";
 
-    try {
-      stream = canvas.captureStream(30);
-      recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-    } catch {
-      reject(
-        new Error(
-          "This browser cannot record canvas video. Try Chrome, Edge or Firefox.",
-        ),
-      );
-      return;
-    }
-
-    const chunks: Blob[] = [];
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) chunks.push(event.data);
-    };
-    recorder.onerror = () =>
-      reject(new Error("Recording failed. Please try again."));
-    recorder.onstop = () => {
-      stream?.getTracks().forEach((t) => t.stop());
-      resolve(new Blob(chunks, { type: "video/webm" }));
-    };
-
     const sceneDuration = options.secondsPerScene * 1000;
     const total = sceneDuration * scenes.length;
-    const start = performance.now();
 
-    const drawFrame = () => {
-      if (cancelled) return;
-      const elapsed = performance.now() - start;
-      const index = Math.min(scenes.length - 1, Math.floor(elapsed / sceneDuration));
-      const scene = scenes[index];
-      const local = (elapsed % sceneDuration) / sceneDuration;
-
-      drawBackground(ctx, width, height, scene, options.style, local, index);
-
-      const enter = easeOutCubic(Math.min(1, local / 0.25));
-      const exit = local > 0.8 ? Math.min(1, (1 - local) / 0.2) : 1;
-      const alpha = Math.min(enter, exit);
-
-      const fontSize = Math.round(width * (scene.text.length > 40 ? 0.062 : 0.085));
-      ctx.font = `600 ${fontSize}px Geist, system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = `rgba(255,255,255,${alpha})`;
-
-      const lines = wrapText(ctx, scene.text, width * 0.8);
-      const lineHeight = fontSize * 1.25;
-      const totalHeight = lines.length * lineHeight;
-      const yOffset = (1 - enter) * height * 0.04;
-
-      lines.forEach((line, i) => {
-        ctx.fillText(line, width / 2, height / 2 - totalHeight / 2 + i * lineHeight + yOffset);
+    if (options.mood) {
+      const track = await createMusic({
+        mood: options.mood,
+        durationSec: total / 1000,
+        scenes: scenes.length,
+        sceneDurationSec: options.secondsPerScene,
       });
-
-      if (options.showPrompt) {
-        const label = "Generated with Video Studio";
-        ctx.font = `500 ${Math.round(width * 0.016)}px Geist, system-ui, sans-serif`;
-        ctx.fillStyle = `rgba(255,255,255,${0.35 * alpha})`;
-        ctx.fillText(label, width / 2, height - height * 0.06);
+      music = track;
+      if (cancelled) {
+        track.stop();
+        throw new Error("Recording cancelled.");
       }
-
-      onProgress(Math.min(1, elapsed / total));
-
-      if (elapsed < total) {
-        raf = requestAnimationFrame(drawFrame);
-      } else {
-        recorder?.stop();
+      const waitMs = track.startWallMs - performance.now();
+      if (waitMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
       }
-    };
+    }
 
-    recorder.start(100);
-    raf = requestAnimationFrame(drawFrame);
-  });
+    const canvasStream = canvas.captureStream(30);
+    const tracks = [...canvasStream.getVideoTracks()];
+    if (music) tracks.push(music.track);
+    stream = new MediaStream(tracks);
+
+    try {
+      recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    } catch {
+      music?.stop();
+      throw new Error(
+        "This browser cannot record canvas video. Try Chrome, Edge or Firefox.",
+      );
+    }
+
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      const current = recorder as MediaRecorder;
+      const chunks: Blob[] = [];
+      current.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      current.onerror = () => reject(new Error("Recording failed. Please try again."));
+      current.onstop = () => {
+        resolve(new Blob(chunks, { type: "video/webm" }));
+      };
+
+      const start = performance.now();
+      recordStart = start;
+
+      const drawFrame = () => {
+        if (cancelled) return;
+        const elapsed = performance.now() - start;
+        const index = Math.min(scenes.length - 1, Math.floor(elapsed / sceneDuration));
+        const scene = scenes[index];
+        const local = (elapsed % sceneDuration) / sceneDuration;
+
+        drawBackground(ctx, width, height, scene, options.style, local, index);
+
+        const enter = easeOutCubic(Math.min(1, local / 0.25));
+        const exit = local > 0.8 ? Math.min(1, (1 - local) / 0.2) : 1;
+        const alpha = Math.min(enter, exit);
+
+        const fontSize = Math.round(
+          width * (scene.text.length > 40 ? 0.062 : 0.085),
+        );
+        ctx.font = `600 ${fontSize}px Geist, system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+
+        const lines = wrapText(ctx, scene.text, width * 0.8);
+        const lineHeight = fontSize * 1.25;
+        const textHeight = lines.length * lineHeight;
+        const yOffset = (1 - enter) * height * 0.04;
+
+        lines.forEach((line, i) => {
+          ctx.fillText(
+            line,
+            width / 2,
+            height / 2 - textHeight / 2 + i * lineHeight + yOffset,
+          );
+        });
+
+        if (options.showPrompt) {
+          ctx.font = `500 ${Math.round(width * 0.016)}px Geist, system-ui, sans-serif`;
+          ctx.fillStyle = `rgba(255,255,255,${0.35 * alpha})`;
+          ctx.fillText("Generated with Video Studio", width / 2, height - height * 0.06);
+        }
+
+        onProgress(Math.min(1, elapsed / total));
+
+        if (elapsed < total) {
+          raf = requestAnimationFrame(drawFrame);
+        } else {
+          current.stop();
+        }
+      };
+
+      current.start(100);
+      raf = requestAnimationFrame(drawFrame);
+    });
+
+    music?.stop();
+    stream.getTracks().forEach((track) => track.stop());
+
+    const recordedMs = performance.now() - recordStart;
+    return fixWebmDuration(blob, recordedMs, { logger: false });
+  })();
 
   return {
     promise,
     cancel: () => {
       cancelled = true;
       cancelAnimationFrame(raf);
+      music?.stop();
       try {
         recorder?.stop();
       } catch {

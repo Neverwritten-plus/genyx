@@ -18,12 +18,8 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  buildScenes,
-  renderVideo,
-  type VideoOptions,
-  type VideoStyle,
-} from "@/lib/video";
+import { buildScenes, renderVideo, type VideoOptions, type VideoStyle } from "@/lib/video";
+import { MOODS, type Mood } from "@/lib/audio";
 
 type Status = "idle" | "recording" | "done" | "error";
 
@@ -38,19 +34,20 @@ export function VideoStudio() {
   const [aspect, setAspect] = useState<VideoOptions["aspect"]>("16:9");
   const [secondsPerScene, setSecondsPerScene] = useState(3);
   const [style, setStyle] = useState<VideoStyle>("aurora");
+  const [mood, setMood] = useState<Mood | null>("lofi");
   const [showPrompt, setShowPrompt] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const handleRef = useRef<{ cancel: () => void } | null>(null);
+  const cancelledRef = useRef(false);
 
   useEffect(() => {
     return () => {
       handleRef.current?.cancel();
-      if (videoUrl) URL.revokeObjectURL(videoUrl);
     };
-  }, [videoUrl]);
+  }, []);
 
   const generate = useCallback(async () => {
     if (prompt.trim().length === 0) {
@@ -62,6 +59,7 @@ export function VideoStudio() {
     setError(null);
     setStatus("recording");
     setProgress(0);
+    cancelledRef.current = false;
     if (videoUrl) {
       URL.revokeObjectURL(videoUrl);
       setVideoUrl(null);
@@ -71,17 +69,19 @@ export function VideoStudio() {
     try {
       const handle = renderVideo(
         scenes,
-        { aspect, secondsPerScene, style, showPrompt },
+        { aspect, secondsPerScene, style, showPrompt, mood },
         setProgress,
       );
       handleRef.current = handle;
       const blob = await handle.promise;
+      if (cancelledRef.current) return;
       const url = URL.createObjectURL(blob);
       setVideoUrl(url);
       setProgress(1);
       setStatus("done");
       toast.success("Video ready");
     } catch (err) {
+      if (cancelledRef.current) return;
       const message =
         err instanceof Error ? err.message : "Something went wrong while recording.";
       setError(message);
@@ -90,9 +90,10 @@ export function VideoStudio() {
     } finally {
       handleRef.current = null;
     }
-  }, [prompt, aspect, secondsPerScene, style, showPrompt, videoUrl]);
+  }, [prompt, aspect, secondsPerScene, style, showPrompt, mood, videoUrl]);
 
   const cancel = () => {
+    cancelledRef.current = true;
     handleRef.current?.cancel();
     handleRef.current = null;
     setStatus("idle");
@@ -222,6 +223,26 @@ export function VideoStudio() {
                 {STYLES.map((s) => (
                   <SelectItem key={s.value} value={s.value}>
                     {s.label} — {s.hint}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="sound">Soundtrack</Label>
+            <Select
+              value={mood ?? "none"}
+              onValueChange={(v) => setMood(v === "none" ? null : (v as Mood))}
+            >
+              <SelectTrigger id="sound">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">No sound</SelectItem>
+                {MOODS.map((m) => (
+                  <SelectItem key={m.value} value={m.value}>
+                    {m.label} — {m.hint}
                   </SelectItem>
                 ))}
               </SelectContent>
