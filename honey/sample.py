@@ -70,8 +70,9 @@ def load_weights(model: torch.nn.Module, path: str | Path, device: torch.device,
     return int(payload.get("step", 0))
 
 
-def latent_shape(cfg: Config, batch: int = 1) -> tuple[int, ...]:
-    frames = max(cfg.data.frames // cfg.vae.temporal_downsample, 1)
+def latent_shape(cfg: Config, batch: int = 1, frames: int | None = None) -> tuple[int, ...]:
+    video_frames = frames if frames is not None else cfg.data.frames
+    frames = max(video_frames // cfg.vae.temporal_downsample, 1)
     size = max(cfg.data.resolution // cfg.vae.spatial_downsample, 1)
     return (batch, cfg.vae.latent_channels, frames, size, size)
 
@@ -130,6 +131,12 @@ def main() -> None:
     parser.add_argument("--guidance", type=float, default=3.0, help="CFG scale")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--fps", type=int, default=8)
+    parser.add_argument(
+        "--frames",
+        type=int,
+        default=None,
+        help="number of video frames to generate (rounded to the VAE temporal grid)",
+    )
     parser.add_argument("--batch", type=int, default=1)
     parser.add_argument("--no-ema", action="store_true", help="use raw weights, not EMA")
     args = parser.parse_args()
@@ -181,12 +188,18 @@ def main() -> None:
         timesteps=cfg.diffusion.timesteps, schedule=cfg.diffusion.schedule
     ).to(device)
 
-    print(f"[honey] sampling {args.prompt!r} ({args.steps} steps, cfg {args.guidance})")
+    video_frames = args.frames or cfg.data.frames
+    video_frames = max(video_frames // cfg.vae.temporal_downsample, 1) * cfg.vae.temporal_downsample
+
+    print(
+        f"[honey] sampling {args.prompt!r} ({args.steps} steps, cfg {args.guidance}, "
+        f"{video_frames} frames at {args.fps} fps)"
+    )
     latents = sample_latents(
         unet,
         diffusion,
         context,
-        latent_shape(cfg, args.batch),
+        latent_shape(cfg, args.batch, video_frames),
         device,
         guidance=args.guidance,
         steps=args.steps,

@@ -19,6 +19,8 @@ export async function POST(request: Request) {
     steps?: number;
     guidance?: number;
     seed?: number;
+    frames?: number;
+    fps?: number;
   };
 
   try {
@@ -35,6 +37,8 @@ export async function POST(request: Request) {
   const steps = Math.min(Math.max(Number(body.steps) || 50, 4), 200);
   const guidance = Math.min(Math.max(Number(body.guidance) || 3, 1), 10);
   const seed = Number.isFinite(Number(body.seed)) ? Number(body.seed) : 0;
+  const fps = Math.min(Math.max(Number(body.fps) || 12, 4), 30);
+  const frames = Math.min(Math.max(Number(body.frames) || 32, 8), 64);
 
   const outputPath = path.join(
     OUTPUT_DIR,
@@ -42,7 +46,7 @@ export async function POST(request: Request) {
   );
 
   try {
-    await runSampler({ prompt, outputPath, steps, guidance, seed });
+    await runSampler({ prompt, outputPath, steps, guidance, seed, frames, fps });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Sampling failed.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -80,12 +84,16 @@ function runSampler({
   steps,
   guidance,
   seed,
+  frames,
+  fps,
 }: {
   prompt: string;
   outputPath: string;
   steps: number;
   guidance: number;
   seed: number;
+  frames: number;
+  fps: number;
 }): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(
@@ -104,6 +112,10 @@ function runSampler({
         String(guidance),
         "--seed",
         String(seed),
+        "--frames",
+        String(frames),
+        "--fps",
+        String(fps),
       ],
       { cwd: PROJECT_ROOT, stdio: ["ignore", "pipe", "pipe"] },
     );

@@ -25,6 +25,7 @@ export function HoneyStudio() {
   const [steps, setSteps] = useState(50);
   const [guidance, setGuidance] = useState(3);
   const [seed, setSeed] = useState(0);
+  const [duration, setDuration] = useState(3);
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
@@ -63,11 +64,14 @@ export function HoneyStudio() {
     setError(null);
     setStatus("loading");
 
+    const fps = 12;
+    const frames = Math.min(Math.max(Math.round(duration * fps), 8), 64);
+
     try {
       const response = await fetch("/api/honey", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: prompt.trim(), steps, guidance, seed }),
+        body: JSON.stringify({ prompt: prompt.trim(), steps, guidance, seed, frames, fps }),
       });
 
       if (!response.ok) {
@@ -87,7 +91,7 @@ export function HoneyStudio() {
       setStatus("error");
       toast.error(message);
     }
-  }, [prompt, steps, guidance, seed, videoUrl]);
+  }, [prompt, steps, guidance, seed, duration, videoUrl]);
 
   const isLoading = status === "loading";
   const modelMissing = model !== null && !model.ready;
@@ -226,6 +230,24 @@ export function HoneyStudio() {
               step={0.5}
               value={[guidance]}
               onValueChange={([value]) => setGuidance(value)}
+              disabled={isLoading}
+            />
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="honey-duration">Duration</Label>
+              <span className="text-sm tabular-nums text-muted-foreground">
+                {duration}s
+              </span>
+            </div>
+            <Slider
+              id="honey-duration"
+              min={1}
+              max={5}
+              step={1}
+              value={[duration]}
+              onValueChange={([value]) => setDuration(value)}
               disabled={isLoading}
             />
           </div>

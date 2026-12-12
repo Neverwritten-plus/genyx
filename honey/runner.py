@@ -57,6 +57,8 @@ def sample(
     device: str = "auto",
     vae: Path = DEFAULT_VAE,
     unet: Path | None = None,
+    frames: int | None = None,
+    fps: int = 8,
     timeout: float = 1800.0,
 ) -> Path:
     """Run a text-to-video sample and return the written video path."""
@@ -82,11 +84,13 @@ def sample(
         str(seed),
         "--device",
         device,
-        "--vae",
-        str(vae),
-        "--unet",
-        str(unet),
+        "--fps",
+        str(fps),
     ]
+
+    if frames is not None:
+        cmd += ["--frames", str(frames)]
+
 
     result = subprocess.run(
         cmd,
@@ -125,6 +129,8 @@ def main() -> None:
     sample_parser.add_argument("--guidance", type=float, default=3.0)
     sample_parser.add_argument("--seed", type=int, default=0)
     sample_parser.add_argument("--device", default="auto")
+    sample_parser.add_argument("--frames", type=int, default=None)
+    sample_parser.add_argument("--fps", type=int, default=8)
 
     args = parser.parse_args()
 
@@ -139,6 +145,8 @@ def main() -> None:
         guidance=args.guidance,
         seed=args.seed,
         device=args.device,
+        frames=args.frames,
+        fps=args.fps,
     )
     print(path)
 
