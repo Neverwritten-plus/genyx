@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Track VAE reconstruction quality over the course of training so progress is
+# measured rather than guessed.
+set -uo pipefail
+
+cd "$(dirname "$0")/.."
+
+CKPT="${CKPT:-honey/checkpoints/vae_q/vae_last.pt}"
+LOG="${LOG:-honey/checkpoints/vae_quality.log}"
+EVERY="${EVERY:-1200}"
+
+while pgrep -f "honey.train_vae" > /dev/null; do
+  if [ -f "${CKPT}" ]; then
+    {
+      echo "--- $(date -u +%H:%M:%S) ---"
+      python3 -m honey.evaluate_vae --checkpoint "${CKPT}" --batches 4 2>&1 | grep -E "step|MAE|contrast"
+    } >> "${LOG}"
+  fi
+  sleep "${EVERY}"
+done
+
+if [ -f "${CKPT}" ]; then
+  {
+    echo "--- $(date -u +%H:%M:%S) final ---"
+    python3 -m honey.evaluate_vae --checkpoint "${CKPT}" --batches 8 2>&1 | grep -E "step|MAE|contrast"
+  } >> "${LOG}"
+fi
