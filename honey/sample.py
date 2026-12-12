@@ -55,11 +55,35 @@ def build_unet(cfg: Config, device: torch.device) -> UNet3D:
     ).to(device)
 
 
-def load_weights(model: torch.nn.Module, path: str | Path, device: torch.device, use_ema: bool = True) -> int:
-    """Load a checkpoint into `model`, preferring the EMA weights when present."""
+def load_weights(
+    model: torch.nn.Module,
+    path: str | Path,
+    device: torch.device,
+    use_ema: bool = True,
+) -> int:
+    """Load a checkpoint into `model`, preferring the EMA weights when present.
+
+    The EMA is only used when it can be trusted. A checkpoint written before
+    the warmup schedule carries an average that still contains a large share
+    of the random initialisation; sampling from it produces coloured noise
+    even when the raw weights are good. Those checkpoints fall back to the raw
+    weights.
+    """
 
     payload = torch.load(path, map_location=device, weights_only=False)
-    state = payload.get("ema") if (use_ema and "ema" in payload) else payload.get("model")
+    state = payload.get("model")
+
+    ema_state = payload.get("ema")
+    if use_ema and ema_state:
+        if "shadow" in ema_state:
+            steps = int(ema_state.get("steps", 0))
+            if steps >= 50:
+                state = ema_state["shadow"]
+            else:
+                print(f"[honey] EMA of {path} has only {steps} steps, using raw weights")
+        else:
+            print(f"[honey] EMA of {path} predates the warmup schedule, using raw weights")
+
     if state is None:
         raise ValueError(f"checkpoint {path} has no usable weights")
     result = model.load_state_dict(state, strict=False)

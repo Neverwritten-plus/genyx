@@ -68,27 +68,50 @@ class EMA:
     EMA weights are what you sample from — they are noticeably smoother than
     the raw weights and are the difference between a noisy model and a usable
     one, especially at small scale where every step matters.
+
+    The decay is warmed up: a fixed decay of 0.999 leaves ~45 % of the random
+    initialisation in the average after only 800 steps, which is enough to
+    turn a good decoder into coloured noise. Ramping the decay in
+    (`(1 + step) / (10 + step)`, the usual schedule) keeps the average close to
+    the recent weights while the run is short and settles to `decay` later.
     """
 
     def __init__(self, model: nn.Module, decay: float = 0.999):
         self.decay = decay
+        self.steps = 0
         self.shadow = {
             k: v.detach().clone().float() for k, v in model.state_dict().items()
         }
 
+    def current_decay(self) -> float:
+        """The decay for the current step, warmed up from a low value."""
+
+        return min(self.decay, (1.0 + self.steps) / (10.0 + self.steps))
+
     @torch.no_grad()
     def update(self, model: nn.Module) -> None:
+        decay = self.current_decay()
         for k, v in model.state_dict().items():
             if v.dtype.is_floating_point:
-                self.shadow[k].mul_(self.decay).add_(v.detach().float(), alpha=1 - self.decay)
+                self.shadow[k].mul_(decay).add_(v.detach().float(), alpha=1 - decay)
             else:
                 self.shadow[k].copy_(v.detach())
+        self.steps += 1
 
-    def state_dict(self) -> dict[str, torch.Tensor]:
-        return self.shadow
+    def state_dict(self) -> dict:
+        return {"shadow": self.shadow, "steps": self.steps, "decay": self.decay}
 
-    def load_state_dict(self, state: dict[str, torch.Tensor]) -> None:
-        self.shadow = {k: v.clone() for k, v in state.items()}
+    def load_state_dict(self, state: dict) -> None:
+        if "shadow" in state:
+            self.shadow = {k: v.clone() for k, v in state["shadow"].items()}
+            self.steps = int(state.get("steps", 0))
+            self.decay = float(state.get("decay", self.decay))
+        else:
+            # A checkpoint written before the warmup schedule: the average is
+            # unknown, so it is treated as unusable rather than silently mixed
+            # with the random initialisation.
+            self.shadow = {k: v.clone() for k, v in state.items()}
+            self.steps = 0
 
 
 def save_checkpoint(
