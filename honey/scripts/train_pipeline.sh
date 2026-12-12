@@ -7,7 +7,7 @@
 # on the latents of the final VAE.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 VAE_STEPS="${VAE_STEPS:-8000}"
 DIFFUSION_STEPS="${DIFFUSION_STEPS:-6000}"

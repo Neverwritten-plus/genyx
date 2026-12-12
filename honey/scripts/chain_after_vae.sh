@@ -3,7 +3,7 @@
 # on top of that VAE. Used to keep the pipeline running unattended.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 VAE_DIR="${VAE_DIR:-honey/checkpoints/vae_q}"
 VAE_CKPT="${VAE_DIR}/vae_last.pt"

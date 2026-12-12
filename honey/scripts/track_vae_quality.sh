@@ -3,7 +3,7 @@
 # measured rather than guessed.
 set -uo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 CKPT="${CKPT:-honey/checkpoints/vae_q/vae_last.pt}"
 LOG="${LOG:-honey/checkpoints/vae_quality.log}"
