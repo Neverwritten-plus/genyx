@@ -115,3 +115,14 @@ $RECYCLE.BIN/
 .ideavo/project
 # next-agents-md
 .next-docs/
+
+# HONEY model assets and training artifacts
+/honey/data/*.zip
+/honey/data/*.tar.gz
+/honey/data/extracted/
+/honey/data/cache/
+/honey/models/clip-vit-base-patch32/
+/honey/checkpoints/
+/honey/samples/
+__pycache__/
+*.pyc

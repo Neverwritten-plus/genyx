@@ -1,0 +1,181 @@
+"""Sample videos from HONEY: text prompt -> latent diffusion -> decoded clip.
+
+This is the inference entry point. It loads the stage-1 VAE and the stage-2
+diffusion U-Net (preferring the EMA weights, which are smoother and give
+better samples), runs a DDIM reverse process with classifier-free guidance,
+decodes the latent to pixels and writes an MP4/WebM.
+
+Usage:
+    python -m honey.sample --prompt "a bouncing ball" --steps 50
+    python -m honey.sample --prompt "Basketball Dunk" --guidance 3.0 --seed 7
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .config import Config, get_config
+from .diffusion.schedule import GaussianDiffusion
+from .media import write_video
+from .models.text_encoder import TextEncoder
+from .models.unet3d import UNet3D
+from .models.vae import VideoVAE
+from .train_utils import pick_device, seed_everything
+
+
+def build_vae(cfg: Config, device: torch.device) -> VideoVAE:
+    return VideoVAE(
+        in_channels=cfg.vae.in_channels,
+        latent_channels=cfg.vae.latent_channels,
+        base_channels=cfg.vae.base_channels,
+        channel_multipliers=cfg.vae.channel_multipliers,
+        num_res_blocks=cfg.vae.num_res_blocks,
+        spatial_downsample=cfg.vae.spatial_downsample,
+        temporal_downsample=cfg.vae.temporal_downsample,
+        groups=cfg.vae.groups,
+    ).to(device)
+
+
+def build_unet(cfg: Config, device: torch.device) -> UNet3D:
+    return UNet3D(
+        in_channels=cfg.vae.latent_channels,
+        out_channels=cfg.vae.latent_channels,
+        model_channels=cfg.unet.model_channels,
+        channel_multipliers=cfg.unet.channel_multipliers,
+        num_res_blocks=cfg.unet.num_res_blocks,
+        attention_levels=cfg.unet.attention_levels,
+        num_heads=cfg.unet.num_heads,
+        context_dim=cfg.unet.context_dim or 512,
+        dropout=cfg.unet.dropout,
+        groups=cfg.unet.groups,
+    ).to(device)
+
+
+def load_weights(model: torch.nn.Module, path: str | Path, device: torch.device, use_ema: bool = True) -> int:
+    """Load a checkpoint into `model`, preferring the EMA weights when present."""
+
+    payload = torch.load(path, map_location=device, weights_only=False)
+    state = payload.get("ema") if (use_ema and "ema" in payload) else payload.get("model")
+    if state is None:
+        raise ValueError(f"checkpoint {path} has no usable weights")
+    result = model.load_state_dict(state, strict=False)
+    if result.missing_keys:
+        print(f"[honey] checkpoint {path} is missing keys: {result.missing_keys}")
+    if result.unexpected_keys:
+        print(f"[honey] checkpoint {path} has unused keys: {result.unexpected_keys}")
+    return int(payload.get("step", 0))
+
+
+def latent_shape(cfg: Config, batch: int = 1) -> tuple[int, ...]:
+    frames = max(cfg.data.frames // cfg.vae.temporal_downsample, 1)
+    size = max(cfg.data.resolution // cfg.vae.spatial_downsample, 1)
+    return (batch, cfg.vae.latent_channels, frames, size, size)
+
+
+def sample_latents(
+    unet: UNet3D,
+    diffusion: GaussianDiffusion,
+    context: torch.Tensor,
+    shape: tuple[int, ...],
+    device: torch.device,
+    guidance: float = 3.0,
+    steps: int = 50,
+    seed: int = 0,
+    uncond_context: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Run the reverse diffusion process with classifier-free guidance."""
+
+    torch.manual_seed(seed)
+    return diffusion.ddim_sample(
+        unet,
+        shape,
+        device,
+        context=context,
+        guidance_scale=guidance,
+        steps=steps,
+        progress=True,
+        uncond_context=uncond_context,
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Sample a video from HONEY")
+    parser.add_argument("--prompt", required=True, help="text prompt")
+    parser.add_argument("--preset", default="cpu_tiny")
+    parser.add_argument("--config", default=None, help="path to a config JSON")
+    parser.add_argument("--vae", default="honey/checkpoints/vae_last.pt")
+    parser.add_argument("--unet", default="honey/checkpoints/diffusion_last.pt")
+    parser.add_argument("--output", default="honey/samples/output.mp4")
+    parser.add_argument("--device", default="auto")
+    parser.add_argument("--steps", type=int, default=50, help="DDIM steps")
+    parser.add_argument("--guidance", type=float, default=3.0, help="CFG scale")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--fps", type=int, default=8)
+    parser.add_argument("--batch", type=int, default=1)
+    parser.add_argument("--no-ema", action="store_true", help="use raw weights, not EMA")
+    args = parser.parse_args()
+
+    cfg = get_config(args.preset)
+    if args.config:
+        cfg = Config.load(args.config)
+
+    seed_everything(args.seed)
+    device = pick_device(args.device if args.device != "auto" else cfg.train.device)
+
+    vae = build_vae(cfg, device).eval()
+    unet = build_unet(cfg, device).eval()
+
+    if Path(args.vae).exists():
+        step = load_weights(vae, args.vae, device, use_ema=not args.no_ema)
+        print(f"[honey] loaded VAE (step {step})")
+    else:
+        print(f"[honey] WARNING: no VAE checkpoint at {args.vae}, using random weights")
+
+    if Path(args.unet).exists():
+        step = load_weights(unet, args.unet, device, use_ema=not args.no_ema)
+        print(f"[honey] loaded diffusion U-Net (step {step})")
+    else:
+        print(f"[honey] WARNING: no diffusion checkpoint at {args.unet}, using random weights")
+
+    text_encoder = TextEncoder(
+        model_dir=cfg.text_encoder_dir, model_name=cfg.text_encoder, device=device
+    )
+    context = text_encoder.encode_to_device([args.prompt] * args.batch, device)
+
+    diffusion = GaussianDiffusion(
+        timesteps=cfg.diffusion.timesteps, schedule=cfg.diffusion.schedule
+    ).to(device)
+
+    print(f"[honey] sampling {args.prompt!r} ({args.steps} steps, cfg {args.guidance})")
+    latents = sample_latents(
+        unet,
+        diffusion,
+        context,
+        latent_shape(cfg, args.batch),
+        device,
+        guidance=args.guidance,
+        steps=args.steps,
+        seed=args.seed,
+        uncond_context=text_encoder.null_embedding.to(device),
+    )
+
+    with torch.no_grad():
+        video = vae.decode(latents)
+    video = ((video + 1.0) * 127.5).clamp(0, 255).to(torch.uint8)
+    # (B, 3, T, H, W) -> (B, T, H, W, 3)
+    frames = video.permute(0, 2, 3, 4, 1).cpu().numpy()
+
+    for index, clip in enumerate(frames):
+        out_path = Path(args.output)
+        if args.batch > 1:
+            out_path = out_path.with_name(f"{out_path.stem}_{index}{out_path.suffix}")
+        written = write_video(out_path, clip, fps=args.fps)
+        print(f"[honey] wrote {written}")
+
+
+if __name__ == "__main__":
+    main()

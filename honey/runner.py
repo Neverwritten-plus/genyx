@@ -1,0 +1,131 @@
+"""Command line entry point the Next.js API route talks to.
+
+The web app knows nothing about where checkpoints live or how the sampler is
+invoked; it calls `python -m honey.runner` and receives either a JSON status
+document or a sampled video path.
+
+    python -m honey.runner status
+    python -m honey.runner sample --prompt "a bouncing ball" --output out.mp4
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_VAE = PROJECT_ROOT / "honey" / "checkpoints" / "vae_last.pt"
+DEFAULT_UNET = PROJECT_ROOT / "honey" / "checkpoints" / "diffusion_last.pt"
+
+
+def status() -> dict:
+    """JSON-serialisable description of the local HONEY installation."""
+
+    vae_ready = DEFAULT_VAE.exists()
+    unet_ready = DEFAULT_UNET.exists()
+    return {
+        "ready": vae_ready and unet_ready,
+        "vaeCheckpoint": vae_ready,
+        "diffusionCheckpoint": unet_ready,
+        "projectRoot": str(PROJECT_ROOT),
+    }
+
+
+def sample(
+    prompt: str,
+    output: Path,
+    steps: int = 50,
+    guidance: float = 3.0,
+    seed: int = 0,
+    device: str = "auto",
+    vae: Path = DEFAULT_VAE,
+    unet: Path = DEFAULT_UNET,
+    timeout: float = 1800.0,
+) -> Path:
+    """Run a text-to-video sample and return the written video path."""
+
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    cmd = [
+        sys.executable,
+        "-m",
+        "honey.sample",
+        "--prompt",
+        prompt,
+        "--output",
+        str(output),
+        "--steps",
+        str(steps),
+        "--guidance",
+        str(guidance),
+        "--seed",
+        str(seed),
+        "--device",
+        device,
+        "--vae",
+        str(vae),
+        "--unet",
+        str(unet),
+    ]
+
+    result = subprocess.run(
+        cmd,
+        cwd=str(PROJECT_ROOT),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError(
+            "HONEY sampling failed:\n"
+            + (result.stderr or "")[-4000:]
+            + (("\nstdout:\n" + result.stdout[-2000:]) if result.stdout else "")
+        )
+
+    if not output.exists():
+        candidates = sorted(output.parent.glob(f"{output.stem}*"))
+        if not candidates:
+            raise RuntimeError("HONEY reported success but wrote no video file.")
+        output = candidates[0]
+
+    return output
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="HONEY runtime helper")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    subparsers.add_parser("status", help="print the checkpoint status as JSON")
+
+    sample_parser = subparsers.add_parser("sample", help="sample a video")
+    sample_parser.add_argument("--prompt", required=True)
+    sample_parser.add_argument("--output", required=True)
+    sample_parser.add_argument("--steps", type=int, default=50)
+    sample_parser.add_argument("--guidance", type=float, default=3.0)
+    sample_parser.add_argument("--seed", type=int, default=0)
+    sample_parser.add_argument("--device", default="auto")
+
+    args = parser.parse_args()
+
+    if args.command == "status":
+        print(json.dumps(status()))
+        return
+
+    path = sample(
+        prompt=args.prompt,
+        output=Path(args.output),
+        steps=args.steps,
+        guidance=args.guidance,
+        seed=args.seed,
+        device=args.device,
+    )
+    print(path)
+
+
+if __name__ == "__main__":
+    main()

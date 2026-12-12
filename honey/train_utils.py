@@ -1,0 +1,138 @@
+"""Shared training utilities: seeding, EMA, checkpointing, device selection."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import random
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+
+def seed_everything(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    os.environ["PYTHONHASHSEED"] = str(seed)
+
+
+def pick_device(requested: str = "auto") -> torch.device:
+    """Resolve a device string, falling back to CPU when CUDA is absent."""
+
+    if requested == "auto":
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if requested.startswith("cuda") and not torch.cuda.is_available():
+        return torch.device("cpu")
+    return torch.device(requested)
+
+
+class EMA:
+    """Exponential moving average of model weights.
+
+    EMA weights are what you sample from — they are noticeably smoother than
+    the raw weights and are the difference between a noisy model and a usable
+    one, especially at small scale where every step matters.
+    """
+
+    def __init__(self, model: nn.Module, decay: float = 0.999):
+        self.decay = decay
+        self.shadow = {
+            k: v.detach().clone().float() for k, v in model.state_dict().items()
+        }
+
+    @torch.no_grad()
+    def update(self, model: nn.Module) -> None:
+        for k, v in model.state_dict().items():
+            if v.dtype.is_floating_point:
+                self.shadow[k].mul_(self.decay).add_(v.detach().float(), alpha=1 - self.decay)
+            else:
+                self.shadow[k].copy_(v.detach())
+
+    def state_dict(self) -> dict[str, torch.Tensor]:
+        return self.shadow
+
+    def load_state_dict(self, state: dict[str, torch.Tensor]) -> None:
+        self.shadow = {k: v.clone() for k, v in state.items()}
+
+
+def save_checkpoint(
+    path: str | Path,
+    model: nn.Module,
+    ema: EMA | None = None,
+    optimizer: torch.optim.Optimizer | None = None,
+    step: int = 0,
+    config: dict | None = None,
+) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "model": model.state_dict(),
+        "step": step,
+        "config": config or {},
+    }
+    if ema is not None:
+        payload["ema"] = ema.state_dict()
+    if optimizer is not None:
+        payload["optimizer"] = optimizer.state_dict()
+    torch.save(payload, path)
+
+
+def load_checkpoint(
+    path: str | Path,
+    model: nn.Module,
+    ema: EMA | None = None,
+    optimizer: torch.optim.Optimizer | None = None,
+    map_location: str | torch.device = "cpu",
+) -> int:
+    payload = torch.load(path, map_location=map_location, weights_only=False)
+    # `strict=False` keeps older checkpoints loadable after the architecture
+    # gains or loses a parameter; anything genuinely missing is reported.
+    result = model.load_state_dict(payload["model"], strict=False)
+    if result.missing_keys:
+        print(f"[honey] checkpoint {path} is missing keys: {result.missing_keys}")
+    if result.unexpected_keys:
+        print(f"[honey] checkpoint {path} has unused keys: {result.unexpected_keys}")
+    if ema is not None and "ema" in payload:
+        ema.load_state_dict(payload["ema"])
+    if optimizer is not None and "optimizer" in payload:
+        optimizer.load_state_dict(payload["optimizer"])
+    return int(payload.get("step", 0))
+
+
+def warmup_lr(step: int, base_lr: float, warmup_steps: int) -> float:
+    """Linear warmup then constant (a cosine decay is added when a GPU is in play)."""
+
+    if warmup_steps <= 0:
+        return base_lr
+    if step < warmup_steps:
+        return base_lr * (step + 1) / warmup_steps
+    return base_lr
+
+
+def count_parameters(model: nn.Module) -> int:
+    return sum(p.numel() for p in model.parameters())
+
+
+class Timer:
+    def __init__(self) -> None:
+        self.start = time.time()
+
+    @property
+    def elapsed(self) -> float:
+        return time.time() - self.start
+
+
+def format_metrics(metrics: dict[str, float]) -> str:
+    return " ".join(f"{k}={v:.4f}" for k, v in metrics.items())
+
+
+def write_jsonl(path: str | Path, record: dict) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as fh:
+        fh.write(json.dumps(record) + "\n")

@@ -1,0 +1,320 @@
+"""Configuration objects for HONEY.
+
+Two presets ship with the project:
+
+  cpu_tiny  — sized to train on a couple of CPU cores (this sandbox).
+  gpu_base  — the shape you actually want when a GPU is available.
+
+Everything downstream reads a `Config`, so switching presets never requires
+code changes: only the numbers change.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+@dataclass
+class VAEConfig:
+    """Spatial-temporal autoencoder that compresses clips to a latent grid."""
+
+    in_channels: int = 3
+    latent_channels: int = 4
+    base_channels: int = 32
+    channel_multipliers: tuple[int, ...] = (1, 2, 4)
+    num_res_blocks: int = 2
+    # Spatial downsample factor per multiplier level: 1, 2, 4 => 8x total.
+    spatial_downsample: int = 8
+    # Temporal downsample factor: 2x total.
+    temporal_downsample: int = 2
+    groups: int = 32
+
+    @property
+    def downsample_factor(self) -> int:
+        return self.spatial_downsample * self.temporal_downsample
+
+
+@dataclass
+class UNetConfig:
+    """Latent video diffusion backbone."""
+
+    in_channels: int = 4
+    out_channels: int = 4
+    model_channels: int = 64
+    channel_multipliers: tuple[int, ...] = (1, 2, 4)
+    num_res_blocks: int = 2
+    attention_levels: tuple[int, ...] = (1, 2)
+    num_heads: int = 4
+    num_layers: int = 2
+    context_dim: int = 512
+    dropout: float = 0.0
+    groups: int = 32
+
+
+@dataclass
+class DiffusionConfig:
+    """Noise schedule and objective."""
+
+    timesteps: int = 1000
+    schedule: str = "cosine"
+    prediction_type: str = "epsilon"
+    # Fraction of samples whose text is dropped, enabling classifier-free
+    # guidance at sampling time.
+    text_drop_rate: float = 0.1
+
+
+@dataclass
+class DataConfig:
+    """Clip sampling parameters."""
+
+    resolution: int = 64
+    frames: int = 8
+    frame_stride: int = 2
+    train_dir: str = "honey/data/extracted/UCF101_subset"
+    cache_dir: str = "honey/data/cache"
+    max_clips_per_video: int = 4
+    num_workers: int = 2
+    samples_per_epoch: int = 2000
+
+
+@dataclass
+class TrainConfig:
+    """Optimisation settings."""
+
+    stage: str = "diffusion"
+    batch_size: int = 2
+    epochs: int = 1
+    max_steps: int = 4000
+    lr: float = 1e-4
+    warmup_steps: int = 100
+    # The text pathway gets a larger learning rate. Without it the model
+    # settles on the much easier unconditional solution and ignores the
+    # prompt entirely.
+    text_lr_multiplier: float = 10.0
+    weight_decay: float = 0.0
+    grad_clip: float = 1.0
+    ema_decay: float = 0.999
+    log_every: int = 25
+    save_every: int = 500
+    sample_every: int = 1000
+    num_workers: int = 2
+    seed: int = 0
+    device: str = "cpu"
+    mixed_precision: bool = False
+    grad_accum: int = 1
+    checkpoint_dir: str = "honey/checkpoints"
+    resume: str | None = None
+    # Cap on training samples per video per epoch, keeps CPU runs tractable.
+    max_seconds: float = 1e9
+
+
+@dataclass
+class Config:
+    """Top-level configuration."""
+
+    name: str = "honey_cpu_tiny"
+    vae: VAEConfig = field(default_factory=VAEConfig)
+    unet: UNetConfig = field(default_factory=UNetConfig)
+    diffusion: DiffusionConfig = field(default_factory=DiffusionConfig)
+    data: DataConfig = field(default_factory=DataConfig)
+    train: TrainConfig = field(default_factory=TrainConfig)
+    text_encoder: str = "openai/clip-vit-base-patch32"
+    text_encoder_dir: str = "honey/models/clip-vit-base-patch32"
+    # Strength of the whitening applied to the CLIP text embeddings.
+    # 0 keeps the raw CLIP scale, 1 is full whitening, 0.5 is a good balance.
+    text_alpha: float = 0.5
+
+    def to_dict(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    def save(self, path: str | Path) -> None:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self.to_dict(), indent=2))
+
+    @classmethod
+    def load(cls, path: str | Path) -> "Config":
+        raw = json.loads(Path(path).read_text())
+        return cls.from_dict(raw)
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "Config":
+        def build(klass, data):
+            fields = {f.name for f in dataclasses.fields(klass)}
+            return klass(**{k: v for k, v in data.items() if k in fields})
+
+        raw = dict(raw)
+        raw["vae"] = build(VAEConfig, raw.get("vae", {}))
+        raw["unet"] = build(UNetConfig, raw.get("unet", {}))
+        raw["diffusion"] = build(DiffusionConfig, raw.get("diffusion", {}))
+        raw["data"] = build(DataConfig, raw.get("data", {}))
+        raw["train"] = build(TrainConfig, raw.get("train", {}))
+        return cls(**{k: v for k, v in raw.items() if k in cls.__dataclass_fields__})
+
+
+def cpu_tiny() -> Config:
+    """Smallest configuration that still trains end-to-end on CPU."""
+
+    return Config(
+        name="honey_cpu_tiny",
+        vae=VAEConfig(
+            latent_channels=4,
+            base_channels=24,
+            channel_multipliers=(1, 2, 2),
+            num_res_blocks=1,
+            spatial_downsample=4,
+            temporal_downsample=2,
+            groups=8,
+        ),
+        unet=UNetConfig(
+            model_channels=48,
+            channel_multipliers=(1, 2, 2),
+            num_res_blocks=1,
+            attention_levels=(1,),
+            num_heads=4,
+            num_layers=2,
+            context_dim=512,
+            groups=8,
+        ),
+        diffusion=DiffusionConfig(timesteps=200),
+        data=DataConfig(
+            resolution=64,
+            frames=8,
+            frame_stride=4,
+            max_clips_per_video=4,
+            samples_per_epoch=300,
+            num_workers=2,
+        ),
+        train=TrainConfig(
+            stage="diffusion",
+            batch_size=2,
+            max_steps=600,
+            lr=2e-4,
+            warmup_steps=20,
+            log_every=10,
+            save_every=200,
+            sample_every=300,
+            num_workers=2,
+            device="cpu",
+        ),
+    )
+
+
+def cpu_base() -> Config:
+    """The configuration used for the real training runs on this machine.
+
+    Trains on the full UCF-101 corpus (13k clips) instead of the 400-video
+    sample. The wider U-Net and the stronger text conditioning are what make
+    the model actually respond to a prompt rather than memorising the corpus.
+    """
+
+    return Config(
+        name="honey_cpu_base",
+        vae=VAEConfig(
+            latent_channels=4,
+            base_channels=24,
+            channel_multipliers=(1, 2, 2),
+            num_res_blocks=1,
+            spatial_downsample=4,
+            temporal_downsample=2,
+            groups=8,
+        ),
+        unet=UNetConfig(
+            model_channels=64,
+            channel_multipliers=(1, 2, 2),
+            num_res_blocks=1,
+            attention_levels=(0, 1),
+            num_heads=4,
+            num_layers=2,
+            context_dim=512,
+            dropout=0.1,
+            groups=8,
+        ),
+        diffusion=DiffusionConfig(timesteps=200, text_drop_rate=0.2),
+        data=DataConfig(
+            resolution=64,
+            frames=8,
+            frame_stride=4,
+            max_clips_per_video=4,
+            train_dir="honey/data/extracted/UCF-101",
+            samples_per_epoch=20000,
+            num_workers=2,
+        ),
+        train=TrainConfig(
+            stage="diffusion",
+            batch_size=4,
+            max_steps=4000,
+            lr=2e-4,
+            warmup_steps=50,
+            log_every=25,
+            save_every=500,
+            sample_every=500,
+            num_workers=2,
+            device="cpu",
+        ),
+    )
+
+
+def gpu_base() -> Config:
+    """The configuration to use once a GPU is available."""
+
+    return Config(
+        name="honey_gpu_base",
+        vae=VAEConfig(
+            latent_channels=4,
+            base_channels=96,
+            channel_multipliers=(1, 2, 3, 4),
+            num_res_blocks=2,
+            spatial_downsample=8,
+            temporal_downsample=2,
+            groups=32,
+        ),
+        unet=UNetConfig(
+            model_channels=320,
+            channel_multipliers=(1, 2, 4, 4),
+            num_res_blocks=2,
+            attention_levels=(1, 2, 3),
+            num_heads=8,
+            num_layers=2,
+            context_dim=768,
+            groups=32,
+        ),
+        diffusion=DiffusionConfig(timesteps=1000),
+        data=DataConfig(
+            resolution=256,
+            frames=16,
+            frame_stride=4,
+            samples_per_epoch=100000,
+            num_workers=8,
+        ),
+        train=TrainConfig(
+            stage="diffusion",
+            batch_size=2,
+            max_steps=200000,
+            lr=1e-4,
+            warmup_steps=1000,
+            log_every=50,
+            save_every=1000,
+            sample_every=2000,
+            num_workers=8,
+            device="cuda",
+            mixed_precision=True,
+        ),
+    )
+
+
+PRESETS = {
+    "cpu_tiny": cpu_tiny,
+    "cpu_base": cpu_base,
+    "gpu_base": gpu_base,
+}
+
+
+def get_config(name: str) -> Config:
+    if name not in PRESETS:
+        raise KeyError(f"unknown preset {name!r}; available: {sorted(PRESETS)}")
+    return PRESETS[name]()

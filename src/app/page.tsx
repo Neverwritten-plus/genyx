@@ -1,3 +1,5 @@
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { HoneyStudio } from "@/components/honey-studio";
 import { VideoStudio } from "@/components/video-studio";
 
 export default function Home() {
@@ -9,12 +11,26 @@ export default function Home() {
             Video Studio
           </h1>
           <p className="max-w-2xl text-muted-foreground">
-            Turn a prompt or script into an animated video. Everything renders in
-            your browser — no API keys, no upload, nothing leaves this device.
+            Render an animated video in your browser, or generate every frame
+            from scratch with HONEY, our own text-to-video model. No API keys,
+            no upload, nothing leaves this device.
           </p>
         </header>
 
-        <VideoStudio />
+        <Tabs defaultValue="studio" className="gap-8">
+          <TabsList>
+            <TabsTrigger value="studio">Browser studio</TabsTrigger>
+            <TabsTrigger value="honey">HONEY model</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="studio">
+            <VideoStudio />
+          </TabsContent>
+
+          <TabsContent value="honey">
+            <HoneyStudio />
+          </TabsContent>
+        </Tabs>
       </main>
     </div>
   );

@@ -1,0 +1,262 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Cpu, Download, Loader2, Play, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Slider } from "@/components/ui/slider";
+import { Textarea } from "@/components/ui/textarea";
+
+type Status = "idle" | "loading" | "done" | "error";
+
+interface HoneyState {
+  ready: boolean;
+  vaeCheckpoint: boolean;
+  diffusionCheckpoint: boolean;
+}
+
+export function HoneyStudio() {
+  const [prompt, setPrompt] = useState("");
+  const [steps, setSteps] = useState(50);
+  const [guidance, setGuidance] = useState(3);
+  const [seed, setSeed] = useState(0);
+  const [status, setStatus] = useState<Status>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [model, setModel] = useState<HoneyState | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/honey/status")
+      .then((response) => response.json())
+      .then((data: HoneyState) => {
+        if (!cancelled) setModel(data);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setModel({ ready: false, vaeCheckpoint: false, diffusionCheckpoint: false });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
+    };
+  }, [videoUrl]);
+
+  const generate = useCallback(async () => {
+    if (prompt.trim().length === 0) {
+      setError("Write a prompt first.");
+      setStatus("error");
+      return;
+    }
+
+    setError(null);
+    setStatus("loading");
+
+    try {
+      const response = await fetch("/api/honey", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: prompt.trim(), steps, guidance, seed }),
+      });
+
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(payload?.error ?? `The model returned ${response.status}.`);
+      }
+
+      const blob = await response.blob();
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
+      const url = URL.createObjectURL(blob);
+      setVideoUrl(url);
+      setStatus("done");
+      toast.success("Video ready");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Sampling failed.";
+      setError(message);
+      setStatus("error");
+      toast.error(message);
+    }
+  }, [prompt, steps, guidance, seed, videoUrl]);
+
+  const isLoading = status === "loading";
+  const modelMissing = model !== null && !model.ready;
+
+  return (
+    <div className="grid w-full max-w-5xl gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Cpu className="size-4" />
+            Preview
+          </CardTitle>
+          <CardDescription>
+            HONEY generates every frame from your prompt, so it takes a moment on
+            CPU.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border bg-muted/40">
+            {videoUrl ? (
+              <video
+                src={videoUrl}
+                controls
+                playsInline
+                className="max-h-full w-full object-contain"
+              />
+            ) : (
+              <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
+                <Cpu className="size-8" />
+                <p className="text-sm">
+                  {isLoading ? "Generating frames…" : "Your video will appear here."}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {isLoading && (
+            <div className="mt-4 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              Sampling the diffusion process…
+            </div>
+          )}
+
+          {status === "error" && error && (
+            <Alert variant="destructive" className="mt-4">
+              <TriangleAlert className="size-4" />
+              <AlertTitle>Generation failed</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+
+          {videoUrl && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button asChild>
+                <a href={videoUrl} download="honey-video.mp4">
+                  <Download className="size-4" />
+                  Download MP4
+                </a>
+              </Button>
+              <Button variant="outline" asChild>
+                <a href={videoUrl} target="_blank" rel="noreferrer">
+                  Open in new tab
+                </a>
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Generate</CardTitle>
+          <CardDescription>One prompt, one clip, every frame synthesised.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {modelMissing && (
+            <Alert>
+              <TriangleAlert className="size-4" />
+              <AlertTitle>Weights not found</AlertTitle>
+              <AlertDescription>
+                {model.vaeCheckpoint
+                  ? "The diffusion checkpoint is missing."
+                  : "The autoencoder checkpoint is missing."}{" "}
+                Train the stages with the scripts in{" "}
+                <code className="font-mono text-xs">honey/</code>, then reload
+                this page.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <div className="space-y-2">
+            <Label htmlFor="honey-prompt">Prompt</Label>
+            <Textarea
+              id="honey-prompt"
+              value={prompt}
+              onChange={(event) => {
+                setPrompt(event.target.value);
+                if (status === "error") {
+                  setStatus("idle");
+                  setError(null);
+                }
+              }}
+              placeholder="A basketball player dunking at the hoop"
+              rows={5}
+              className="resize-none text-base"
+            />
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="honey-steps">Sampling steps</Label>
+              <span className="text-sm tabular-nums text-muted-foreground">{steps}</span>
+            </div>
+            <Slider
+              id="honey-steps"
+              min={10}
+              max={150}
+              step={5}
+              value={[steps]}
+              onValueChange={([value]) => setSteps(value)}
+              disabled={isLoading}
+            />
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="honey-guidance">Prompt adherence</Label>
+              <span className="text-sm tabular-nums text-muted-foreground">
+                {guidance.toFixed(1)}
+              </span>
+            </div>
+            <Slider
+              id="honey-guidance"
+              min={1}
+              max={8}
+              step={0.5}
+              value={[guidance]}
+              onValueChange={([value]) => setGuidance(value)}
+              disabled={isLoading}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="honey-seed">Seed</Label>
+            <Input
+              id="honey-seed"
+              type="number"
+              inputMode="numeric"
+              value={seed}
+              onChange={(event) => setSeed(Number(event.target.value) || 0)}
+              disabled={isLoading}
+            />
+          </div>
+
+          <Button className="w-full" onClick={generate} disabled={isLoading}>
+            {isLoading ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                Generating…
+              </>
+            ) : (
+              <>
+                <Play className="size-4" />
+                Generate video
+              </>
+            )}
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

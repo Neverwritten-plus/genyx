@@ -1,0 +1,361 @@
+"""Train the HONEY latent video diffusion model (stage 2).
+
+The model denoises VAE latents of a video clip conditioned on a CLIP text
+embedding. Text embeddings are randomly dropped during training so that
+classifier-free guidance is available at sampling time.
+
+Usage:
+    python -m honey.train_diffusion --preset cpu_tiny
+    python -m honey.train_diffusion --preset gpu_base --device cuda
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import torch
+from torch.utils.data import DataLoader
+
+from .config import get_config
+from .data.dataset import SyntheticVideoDataset, VideoClipDataset
+from .diffusion.schedule import GaussianDiffusion
+from .models.text_encoder import TextEncoder
+from .models.unet3d import UNet3D
+from .models.vae import VideoVAE
+from .train_utils import (
+    EMA,
+    Timer,
+    format_metrics,
+    load_checkpoint,
+    pick_device,
+    save_checkpoint,
+    seed_everything,
+    warmup_lr,
+    write_jsonl,
+)
+
+
+def write_preview(unet, vae, diffusion, text_encoder, device, ckpt_dir, step, cfg):
+    """Decode a short sample and save a contact sheet of its frames."""
+
+    from .media import save_frame_grid
+
+    prompt = "a person moving"
+    was_training = unet.training
+    unet.eval()
+
+    try:
+        context = text_encoder.encode_to_device([prompt], device)
+        shape = (
+            1,
+            vae.latent_channels,
+            max(cfg.data.frames // cfg.vae.temporal_downsample, 1),
+            max(cfg.data.resolution // cfg.vae.spatial_downsample, 1),
+            max(cfg.data.resolution // cfg.vae.spatial_downsample, 1),
+        )
+        latents = diffusion.ddim_sample(
+            unet,
+            shape,
+            device,
+            context=context,
+            guidance_scale=2.0,
+            steps=8,
+            uncond_context=text_encoder.null_embedding.to(device),
+        )
+        with torch.no_grad():
+            video = vae.decode(latents)
+        frames = ((video[0] + 1.0) * 127.5).clamp(0, 255).to(torch.uint8)
+        frames = frames.permute(1, 2, 3, 0).cpu().numpy()
+        return save_frame_grid(Path(ckpt_dir) / "samples" / f"preview_{step:06d}.png", frames)
+    except Exception as error:  # a preview must never kill a training run
+        print(f"[honey] preview failed: {error}", flush=True)
+        return None
+    finally:
+        unet.train(was_training)
+
+
+def measure_text_gap(unet, vae, text_encoder, diffusion, dataset, device, count: int = 6):
+    """Compare the noise-prediction loss for correct vs mismatched captions."""
+
+    from .evaluate import conditional_gap
+
+    try:
+        return conditional_gap(
+            unet, vae, text_encoder, diffusion, dataset, device, count
+        )
+    except Exception as error:  # a metric must never kill a training run
+        print(f"[honey] text gap measurement failed: {error}", flush=True)
+        return None
+
+
+def build_dataset(cfg, synthetic: bool):
+    if synthetic:
+        return SyntheticVideoDataset(
+            length=cfg.data.samples_per_epoch,
+            resolution=cfg.data.resolution,
+            frames=cfg.data.frames,
+        )
+    return VideoClipDataset(
+        root=cfg.data.train_dir,
+        resolution=cfg.data.resolution,
+        frames=cfg.data.frames,
+        frame_stride=cfg.data.frame_stride,
+        max_clips_per_video=cfg.data.max_clips_per_video,
+    )
+
+
+def build_models(cfg, device):
+    vae = VideoVAE(
+        in_channels=cfg.vae.in_channels,
+        latent_channels=cfg.vae.latent_channels,
+        base_channels=cfg.vae.base_channels,
+        channel_multipliers=cfg.vae.channel_multipliers,
+        num_res_blocks=cfg.vae.num_res_blocks,
+        spatial_downsample=cfg.vae.spatial_downsample,
+        temporal_downsample=cfg.vae.temporal_downsample,
+        groups=cfg.vae.groups,
+    ).to(device)
+    vae.eval()
+    vae.requires_grad_(False)
+
+    unet = UNet3D(
+        in_channels=cfg.vae.latent_channels,
+        out_channels=cfg.vae.latent_channels,
+        model_channels=cfg.unet.model_channels,
+        channel_multipliers=cfg.unet.channel_multipliers,
+        num_res_blocks=cfg.unet.num_res_blocks,
+        attention_levels=cfg.unet.attention_levels,
+        num_heads=cfg.unet.num_heads,
+        num_layers=cfg.unet.num_layers,
+        context_dim=cfg.unet.context_dim or 512,
+        dropout=cfg.unet.dropout,
+        groups=cfg.unet.groups,
+    ).to(device)
+
+    return vae, unet
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--preset", default="cpu_tiny")
+    parser.add_argument("--device", default="auto")
+    parser.add_argument("--config", default=None)
+    parser.add_argument("--steps", type=int, default=None)
+    parser.add_argument("--batch-size", type=int, default=None)
+    parser.add_argument("--lr", type=float, default=None)
+    parser.add_argument("--synthetic", action="store_true")
+    parser.add_argument("--vae", default=None, help="path to a trained VAE checkpoint")
+    parser.add_argument("--output", default=None)
+    parser.add_argument("--resume", default=None)
+    parser.add_argument(
+        "--fit-text-stats",
+        action="store_true",
+        help="recompute the CLIP text standardisation statistics",
+    )
+    args = parser.parse_args()
+
+    cfg = get_config(args.preset)
+    if args.config:
+        from .config import Config
+
+        cfg = Config.load(args.config)
+    if args.steps is not None:
+        cfg.train.max_steps = args.steps
+    if args.batch_size is not None:
+        cfg.train.batch_size = args.batch_size
+    if args.lr is not None:
+        cfg.train.lr = args.lr
+    if args.output:
+        cfg.train.checkpoint_dir = args.output
+
+    seed_everything(cfg.train.seed)
+    device = pick_device(args.device if args.device != "auto" else cfg.train.device)
+    print(f"[honey] training diffusion on {device}")
+
+    dataset = build_dataset(cfg, args.synthetic)
+    loader = DataLoader(
+        dataset,
+        batch_size=cfg.train.batch_size,
+        shuffle=True,
+        num_workers=cfg.train.num_workers,
+        drop_last=True,
+    )
+    captions = list(dict.fromkeys(str(c) for c in dataset.captions))
+    print(f"[honey] {len(dataset)} clips, {len(captions)} unique captions")
+
+    vae, unet = build_models(cfg, device)
+    if args.vae and Path(args.vae).exists():
+        load_checkpoint(args.vae, vae, None, None, device)
+        print(f"[honey] loaded VAE from {args.vae}")
+    else:
+        print("[honey] WARNING: no VAE checkpoint, latents come from an untrained VAE")
+
+    text_encoder = TextEncoder(
+        model_dir=cfg.text_encoder_dir,
+        model_name=cfg.text_encoder,
+        device=device,
+    )
+    # The text embeddings are whitened against the training captions.
+    # Without this the model only ever sees the constant "this is an English
+    # sentence" component of every CLIP embedding and learns to condition on
+    # that instead of on what the prompt actually says.
+    from .models.text_encoder import DEFAULT_STATS_PATH
+
+    if args.fit_text_stats or not DEFAULT_STATS_PATH.exists():
+        text_encoder.fit_stats(captions, alpha=cfg.text_alpha)
+        print(f"[honey] wrote text statistics to {DEFAULT_STATS_PATH}")
+    else:
+        print(f"[honey] using text statistics from {DEFAULT_STATS_PATH}")
+    print(f"[honey] text context dim: {text_encoder.context_dim}")
+
+    diffusion = GaussianDiffusion(
+        timesteps=cfg.diffusion.timesteps, schedule=cfg.diffusion.schedule
+    ).to(device)
+
+    # The text pathway gets a larger learning rate: the unconditional
+    # solution is much easier to fit, so without this the model settles on it
+    # and never learns to read the prompt.
+    text_parameters, other_parameters = [], []
+    for name, parameter in unet.named_parameters():
+        if (
+            name.startswith("text_proj")
+            or name.startswith("text_in")
+            or ".attn2." in name
+        ):
+            text_parameters.append(parameter)
+        else:
+            other_parameters.append(parameter)
+
+    optimizer = torch.optim.AdamW(
+        [
+            {"params": other_parameters, "lr": cfg.train.lr, "lr_scale": 1.0},
+            {
+                "params": text_parameters,
+                "lr": cfg.train.lr * cfg.train.text_lr_multiplier,
+                "lr_scale": cfg.train.text_lr_multiplier,
+            },
+        ],
+        weight_decay=cfg.train.weight_decay,
+    )
+    ema = EMA(unet, cfg.train.ema_decay)
+
+    ckpt_dir = Path(cfg.train.checkpoint_dir)
+    log_path = ckpt_dir / "diffusion_train.jsonl"
+    start_step = 0
+    if args.resume and Path(args.resume).exists():
+        start_step = load_checkpoint(args.resume, unet, ema, optimizer, device)
+        print(f"[honey] resumed from step {start_step}")
+
+    step = start_step
+    timer = Timer()
+    running: dict[str, float] = {}
+    accum = max(1, cfg.train.grad_accum)
+    done = False
+    while not done:
+        for batch in loader:
+            if step >= cfg.train.max_steps:
+                done = True
+                break
+
+            lr = warmup_lr(step, cfg.train.lr, cfg.train.warmup_steps)
+            for group in optimizer.param_groups:
+                group["lr"] = lr * group.get("lr_scale", 1.0)
+
+            video = batch["video"].to(device)
+            with torch.no_grad():
+                latents = vae.encode(video)
+                latents = latents.float()
+
+            captions_batch = [str(c) for c in batch["caption"]]
+            context = text_encoder.encode_to_device(captions_batch, device)
+
+            # Classifier-free guidance: replace some text embeddings with the
+            # embedding of the empty prompt, so the model learns an
+            # unconditional branch it can be guided against.
+            if cfg.diffusion.text_drop_rate > 0:
+                drop = (
+                    torch.rand(context.shape[0], device=device)
+                    < cfg.diffusion.text_drop_rate
+                )
+                null_context = text_encoder.null_embedding.to(device)
+                context = torch.where(
+                    drop[:, None, None], null_context.expand_as(context), context
+                )
+
+            t = torch.randint(0, cfg.diffusion.timesteps, (video.shape[0],), device=device)
+            noise = torch.randn_like(latents)
+            x_t = diffusion.q_sample(latents, t, noise)
+
+            model_out = unet(x_t, t, context)
+            loss = torch.nn.functional.mse_loss(model_out, noise) / accum
+
+            loss.backward()
+            if (step + 1) % accum == 0:
+                if cfg.train.grad_clip > 0:
+                    torch.nn.utils.clip_grad_norm_(unet.parameters(), cfg.train.grad_clip)
+                optimizer.step()
+                optimizer.zero_grad(set_to_none=True)
+            ema.update(unet)
+
+            step += 1
+            loss_value = float(loss.detach()) * accum
+            running["loss"] = running.get("loss", 0.0) + loss_value
+            running["mse"] = running.get("mse", 0.0) + loss_value
+
+            if step % cfg.train.log_every == 0:
+                avg = {k: v / cfg.train.log_every for k, v in running.items()}
+                running = {}
+                elapsed = timer.elapsed
+                print(
+                    f"[honey] step {step}/{cfg.train.max_steps} "
+                    f"{format_metrics(avg)} lr={lr:.2e} "
+                    f"{elapsed:.0f}s ({step/max(elapsed,1e-6):.2f} it/s)",
+                    flush=True,
+                )
+                write_jsonl(log_path, {"step": step, **avg, "lr": lr, "elapsed": elapsed})
+
+            if step % cfg.train.save_every == 0:
+                save_checkpoint(
+                    ckpt_dir / "diffusion_last.pt",
+                    unet,
+                    ema,
+                    optimizer,
+                    step,
+                    cfg.to_dict(),
+                )
+                print(f"[honey] saved checkpoint at step {step}", flush=True)
+
+            if cfg.train.sample_every and step % cfg.train.sample_every == 0:
+                preview = write_preview(
+                    unet, vae, diffusion, text_encoder, device, ckpt_dir, step, cfg
+                )
+                if preview is not None:
+                    print(f"[honey] preview saved to {preview}", flush=True)
+                gap = measure_text_gap(unet, vae, text_encoder, diffusion, dataset, device)
+                if gap is not None:
+                    print(
+                        f"[honey] text gap at step {step}: "
+                        f"correct={gap['correct']:.6f} mismatched={gap['mismatched']:.6f} "
+                        f"gap={gap['gap']:+.6f} +/- {gap['gap_stderr']:.6f}",
+                        flush=True,
+                    )
+                    write_jsonl(
+                        log_path,
+                        {
+                            "step": step,
+                            "text_correct": gap["correct"],
+                            "text_mismatched": gap["mismatched"],
+                            "text_gap": gap["gap"],
+                            "text_gap_stderr": gap["gap_stderr"],
+                        },
+                    )
+
+    save_checkpoint(
+        ckpt_dir / "diffusion_last.pt", unet, ema, optimizer, step, cfg.to_dict()
+    )
+    print(f"[honey] done in {timer.elapsed:.0f}s -> {ckpt_dir / 'diffusion_last.pt'}")
+
+
+if __name__ == "__main__":
+    main()
