@@ -274,6 +274,7 @@ class UNet3D(nn.Module):
         context_dim: int = 768,
         dropout: float = 0.0,
         groups: int = 32,
+        text_init_std: float = 0.02,
     ):
         super().__init__()
         self.model_channels = model_channels
@@ -290,14 +291,20 @@ class UNet3D(nn.Module):
         # dependence; this one-layer projection gives the model an immediate
         # gradient signal to read the caption with.
         self.text_proj = nn.Linear(context_dim, time_dim)
-        nn.init.zeros_(self.text_proj.weight)
+        nn.init.normal_(self.text_proj.weight, std=text_init_std)
         nn.init.zeros_(self.text_proj.bias)
         # A second, more direct path: the pooled prompt summary becomes a
         # feature-space bias added to the output of the first convolution.
         # Cross attention on its own can be bypassed by the network; this
         # bias cannot, so the model is forced to read the prompt.
+        #
+        # Both text paths start with a small *non-zero* weight. Starting from
+        # exactly zero means the prompt has no effect at all on the first
+        # step, and the easiest solution to reach is the unconditional one —
+        # after which the network has to unlearn it. A small initial weight
+        # keeps the conditional solution available from the start.
         self.text_in = nn.Linear(context_dim, model_channels)
-        nn.init.zeros_(self.text_in.weight)
+        nn.init.normal_(self.text_in.weight, std=text_init_std)
         nn.init.zeros_(self.text_in.bias)
 
         # Channel count at each resolution level.

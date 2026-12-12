@@ -53,6 +53,7 @@ class UNetConfig:
     context_dim: int = 512
     dropout: float = 0.0
     groups: int = 32
+    text_init_std: float = 0.02
 
 
 @dataclass

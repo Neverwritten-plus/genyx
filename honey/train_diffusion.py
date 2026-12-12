@@ -134,6 +134,7 @@ def build_models(cfg, device):
         context_dim=cfg.unet.context_dim or 512,
         dropout=cfg.unet.dropout,
         groups=cfg.unet.groups,
+        text_init_std=getattr(cfg.unet, "text_init_std", 0.02),
     ).to(device)
 
     return vae, unet

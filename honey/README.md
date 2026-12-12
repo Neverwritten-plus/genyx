@@ -54,8 +54,23 @@ Two details matter more than they look:
   genuinely easier, and without the extra pressure the optimiser keeps
   choosing it.
 
+The two direct prompt paths (`text_proj` into the FiLM conditioning and
+`text_in` into the first convolution) are initialised with a *small non-zero*
+weight (`UNetConfig.text_init_std`). Starting them at exactly zero leaves the
+prompt with no influence at all on the first step, and the cheapest solution
+available to the network is the unconditional one — after which it has to
+unlearn it. With a small initial weight the conditional solution is available
+from the start, and the prompt measurably changes the output at step zero.
+
 CLIP padding positions are zeroed out before the embeddings reach the model,
 otherwise cross-attention treats the 77-token padding as real tokens.
+
+The prompt summary that feeds these paths is the CLIP **EOS** embedding, not
+the mean-pooled token embedding. The mean-pooled embedding is nearly identical
+across different captions (pairwise cosine 0.46-0.50), which is enough to make
+the model learn one constant offset instead of the caption's meaning. The EOS
+summary separates the captions properly, and after PCA whitening different
+captions are nearly orthogonal (cosine -0.01, effective rank 100 of 101).
 
 The diffusion process itself (`honey/diffusion/schedule.py`) uses the cosine
 schedule, epsilon prediction, and a DDIM sampler with classifier-free guidance.
@@ -194,6 +209,18 @@ It reports the reconstruction MAE and how much contrast survives the round
 trip. This is the number to watch during training: the decoder sets the
 sharpness ceiling for everything downstream, so a diffusion model cannot look
 better than the autoencoder that decodes its output.
+
+### Does it actually use the prompt?
+
+```bash
+python3 -m honey.evaluate_clip --unet honey/checkpoints/cpu_base/diffusion_last.pt --classes 8
+```
+
+This samples one clip per prompt and asks CLIP which caption matches each
+clip. The result is a retrieval score (how often the clip's own caption wins)
+rather than a loss difference. A loss difference can stay near zero even for a
+model that reads the caption, because at high noise the latent already carries
+most of the information; the retrieval score cannot be fooled that way.
 
 ## Sampling
 
