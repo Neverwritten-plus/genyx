@@ -18,18 +18,32 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_VAE = PROJECT_ROOT / "honey" / "checkpoints" / "vae_last.pt"
-DEFAULT_UNET = PROJECT_ROOT / "honey" / "checkpoints" / "diffusion_last.pt"
+UNET_CANDIDATES = (
+    PROJECT_ROOT / "honey" / "checkpoints" / "cpu_base" / "diffusion_last.pt",
+    PROJECT_ROOT / "honey" / "checkpoints" / "diffusion_last.pt",
+)
+
+
+def resolve_unet() -> Path:
+    """Prefer the newest preset checkpoint, fall back to the flat one."""
+
+    for candidate in UNET_CANDIDATES:
+        if candidate.exists():
+            return candidate
+    return UNET_CANDIDATES[-1]
 
 
 def status() -> dict:
     """JSON-serialisable description of the local HONEY installation."""
 
     vae_ready = DEFAULT_VAE.exists()
-    unet_ready = DEFAULT_UNET.exists()
+    unet = resolve_unet()
+    unet_ready = unet.exists()
     return {
         "ready": vae_ready and unet_ready,
         "vaeCheckpoint": vae_ready,
         "diffusionCheckpoint": unet_ready,
+        "diffusionCheckpointPath": str(unet),
         "projectRoot": str(PROJECT_ROOT),
     }
 
@@ -42,13 +56,15 @@ def sample(
     seed: int = 0,
     device: str = "auto",
     vae: Path = DEFAULT_VAE,
-    unet: Path = DEFAULT_UNET,
+    unet: Path | None = None,
     timeout: float = 1800.0,
 ) -> Path:
     """Run a text-to-video sample and return the written video path."""
 
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
+    if unet is None:
+        unet = resolve_unet()
 
     cmd = [
         sys.executable,

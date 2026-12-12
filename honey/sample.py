@@ -102,6 +102,21 @@ def sample_latents(
     )
 
 
+def checkpoint_config(path: str | Path) -> Config | None:
+    """Rebuild the config a checkpoint was trained with, when it carries one."""
+
+    if not Path(path).exists():
+        return None
+    payload = torch.load(path, map_location="cpu", weights_only=False)
+    raw = payload.get("config")
+    if not isinstance(raw, dict) or not raw:
+        return None
+    try:
+        return Config.from_dict(raw)
+    except (TypeError, KeyError):
+        return None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sample a video from HONEY")
     parser.add_argument("--prompt", required=True, help="text prompt")
@@ -122,6 +137,22 @@ def main() -> None:
     cfg = get_config(args.preset)
     if args.config:
         cfg = Config.load(args.config)
+
+    # A checkpoint always wins over the preset: otherwise the U-Net would be
+    # built with mismatched channel widths and every weight would be dropped.
+    # The two stages can be trained under different presets, so each section is
+    # taken from the checkpoint that owns it.
+    vae_cfg = checkpoint_config(args.vae)
+    if vae_cfg is not None:
+        cfg.vae = vae_cfg.vae
+
+    unet_cfg = checkpoint_config(args.unet)
+    if unet_cfg is not None:
+        cfg.unet = unet_cfg.unet
+        cfg.diffusion = unet_cfg.diffusion
+        cfg.data = unet_cfg.data
+        cfg.text_encoder = unet_cfg.text_encoder
+        cfg.text_encoder_dir = unet_cfg.text_encoder_dir
 
     seed_everything(args.seed)
     device = pick_device(args.device if args.device != "auto" else cfg.train.device)
