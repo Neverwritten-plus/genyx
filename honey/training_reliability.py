@@ -155,6 +155,31 @@ class CheckpointStore:
         entry = self._load_manifest()["entries"].get(name)
         return entry["sha256"] if entry else None
 
+    def _manifest_near(self, path: Path) -> dict[str, Any]:
+        """The manifest that governs `path`.
+
+        A checkpoint can be resumed from a directory other than the one the
+        store writes to — a run moved to another disk, or an experiment
+        copied in — and its digest lives in the manifest beside *it*, not in
+        this store's. Reading that one is what lets a valid checkpoint be
+        resumed across directories; falling back to this store's manifest
+        keeps the in-place case unchanged.
+        """
+
+        if path.parent.resolve() == self.directory.resolve():
+            return self._load_manifest()
+        sibling = path.parent / self.manifest_name
+        if not sibling.exists():
+            return self._load_manifest()
+        try:
+            data = json.loads(sibling.read_text("utf8"))
+        except (OSError, ValueError):
+            return self._load_manifest()
+        if not isinstance(data, dict):
+            return self._load_manifest()
+        data.setdefault("entries", {})
+        return data
+
     # -- verification --------------------------------------------------
     def verify(self, path: str | Path) -> tuple[bool, str]:
         """Check a checkpoint against the manifest.
@@ -162,12 +187,17 @@ class CheckpointStore:
         A checkpoint that is not in the manifest is *unverified*, not broken:
         it may have been written before the manifest existed. That is
         reported separately from a digest mismatch, which means corruption.
+
+        The manifest consulted is the one beside the checkpoint when it is
+        outside the store's directory, so a run can be resumed after it is
+        moved without the digest check refusing a perfectly good file.
         """
 
         path = Path(path)
         if not path.exists():
             return False, "the file is missing"
-        expected = self.digest_of(path.name)
+        entry = self._manifest_near(path)["entries"].get(path.name)
+        expected = entry["sha256"] if entry else None
         if expected is None:
             return True, "not in the manifest, so it cannot be verified"
         actual = file_digest(path)

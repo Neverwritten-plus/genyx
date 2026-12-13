@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -87,6 +88,37 @@ class CheckpointStoreTests(unittest.TestCase):
             other = Tiny()
             step, _ = store.load(other)
             self.assertEqual(step, 10)
+
+    def test_a_moved_checkpoint_is_still_verified(self):
+        # A run resumed from another directory must not be refused just
+        # because the digest lives in the manifest beside that other copy.
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            source = CheckpointStore(Path(first))
+            source.save(Tiny(), step=42)
+            moved = Path(second) / "diffusion_last.pt"
+            shutil.copyfile(source.latest_path, moved)
+            shutil.copyfile(source.manifest_path, Path(second) / "manifest.json")
+
+            target = CheckpointStore(Path(second))
+            ok, reason = target.verify(moved)
+            self.assertTrue(ok, reason)
+
+            step, _ = target.load(Tiny(), moved)
+            self.assertEqual(step, 42)
+
+    def test_a_moved_corrupted_checkpoint_is_still_refused(self):
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            source = CheckpointStore(Path(first))
+            source.save(Tiny(), step=7)
+            moved = Path(second) / "diffusion_last.pt"
+            payload = bytearray(source.latest_path.read_bytes())
+            payload[0] = payload[0] ^ 0xFF
+            moved.write_bytes(bytes(payload))
+            shutil.copyfile(source.manifest_path, Path(second) / "manifest.json")
+
+            target = CheckpointStore(Path(second))
+            ok, _ = target.verify(moved)
+            self.assertFalse(ok)
 
     def test_corrupted_checkpoint_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

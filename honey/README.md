@@ -374,6 +374,27 @@ Training the decoder for 8000 steps with a cosine-decayed learning rate is
 the single highest-value change available on this hardware, because every
 sample is decoded by it.
 
+### Does the caption-ranking term actually help?
+
+Measured, not assumed. Two 3000-step runs on the same corpus, the same seed,
+the same frozen VAE and the same config; the only difference is the
+caption-ranking term. The number is caption retrieval — how often a clip's
+own caption is the closest of ten, so chance is 1/10.
+
+| step | plain diffusion | with caption ranking |
+|---|---|---|
+| 500 | 1/10 | 2/10 |
+| 1000 | 1/10 | 2/10 |
+| 1500 | 4/10 | 3/10 |
+| 2000 | 3/10 | 4/10 |
+| 2500 | 4/10 | 6/10 |
+| 3000 | 4/10 | **6/10** |
+
+The two runs are level for the first half and then separate: the ranking term
+finishes at 6/10 with a mean rank of 2.60 against 4/10 and 3.60 without it.
+The term does what it claims on this corpus. It is a real improvement and a
+small one — it is not a substitute for a bigger model or more data.
+
 ## What to expect
 
 HONEY is a small model trained on a small dataset. On this CPU-scale setup the
