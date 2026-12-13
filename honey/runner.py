@@ -18,20 +18,40 @@ import time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_VAE = PROJECT_ROOT / "honey" / "checkpoints" / "vae_last.pt"
-UNET_CANDIDATES = (
-    PROJECT_ROOT / "honey" / "checkpoints" / "cpu_base" / "diffusion_last.pt",
-    PROJECT_ROOT / "honey" / "checkpoints" / "diffusion_last.pt",
-)
+
+
+def default_vae() -> Path:
+    """Where the autoencoder checkpoint is expected to be.
+
+    The path is resolved when it is asked for rather than when the module is
+    imported, because the root of the repository is not known until then in
+    some setups, and a path computed too early points at the wrong place.
+    """
+
+    return PROJECT_ROOT / "honey" / "checkpoints" / "vae_last.pt"
+
+
+def unet_candidates() -> tuple[Path, ...]:
+    """The places a diffusion checkpoint is looked for, newest first."""
+
+    return (
+        PROJECT_ROOT / "honey" / "checkpoints" / "cpu_base" / "diffusion_last.pt",
+        PROJECT_ROOT / "honey" / "checkpoints" / "diffusion_last.pt",
+    )
+
+
+DEFAULT_VAE = default_vae()
+UNET_CANDIDATES = unet_candidates()
 
 
 def resolve_unet() -> Path:
     """Prefer the newest preset checkpoint, fall back to the flat one."""
 
-    for candidate in UNET_CANDIDATES:
+    candidates = unet_candidates()
+    for candidate in candidates:
         if candidate.exists():
             return candidate
-    return UNET_CANDIDATES[-1]
+    return candidates[-1]
 
 
 def training_progress() -> dict:
@@ -69,7 +89,7 @@ def training_progress() -> dict:
 def status() -> dict:
     """JSON-serialisable description of the local HONEY installation."""
 
-    vae_ready = DEFAULT_VAE.exists()
+    vae_ready = default_vae().exists()
     unet = resolve_unet()
     unet_ready = unet.exists()
     return {
@@ -89,7 +109,7 @@ def sample(
     guidance: float = 3.0,
     seed: int = 0,
     device: str = "auto",
-    vae: Path = DEFAULT_VAE,
+    vae: Path | None = None,
     unet: Path | None = None,
     frames: int | None = None,
     fps: int = 8,
@@ -100,6 +120,8 @@ def sample(
 
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
+    if vae is None:
+        vae = default_vae()
     if unet is None:
         unet = resolve_unet()
 
