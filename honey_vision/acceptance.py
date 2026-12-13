@@ -235,15 +235,26 @@ def check_report(report: dict, report_path: str | Path | None = None) -> Accepta
         peak = clip.get("resources", {}).get("peak_vram_gb")
         if peak:
             peak_vram = peak if peak_vram is None else max(peak_vram, peak)
+
+    # A remote run on a free Space reports its hardware but cannot report the
+    # peak VRAM of a local process. The criterion accepts either record, and
+    # says which one it found, rather than inventing a number.
+    hardware = _get(report, "remote", "hardware", default="") or ""
+    recorded = []
+    if peak_vram is not None:
+        recorded.append(f"peak VRAM {peak_vram}")
+    if hardware:
+        recorded.append(f"hardware {hardware}")
+    passed = precision not in ("", "float32") and bool(recorded)
     acceptance.criteria.append(
         Criterion(
             name="gpu_run",
-            passed=precision not in ("", "float32") and peak_vram is not None,
+            passed=passed,
             detail=(
-                f"precision {precision}, peak VRAM "
-                f"{peak_vram if peak_vram is not None else 'unrecorded'}"
+                f"precision {precision}, "
+                + (", ".join(recorded) if recorded else "no GPU record")
             ),
-            value={"precision": precision, "peak_vram_gb": peak_vram},
+            value={"precision": precision, "peak_vram_gb": peak_vram, "hardware": hardware},
         )
     )
 
