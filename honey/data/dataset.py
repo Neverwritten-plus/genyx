@@ -4,10 +4,17 @@ Reads real videos (UCF101 subset, and anything else that PyAV can decode),
 samples fixed-length clips at a target resolution, and returns
 (B, 3, T, H, W) tensors in [-1, 1].
 
-Every video also yields a caption derived from its filename
-(`v_BasketballDunk_g14_c06.avi` -> "Basketball Dunk"), which is used as the
-text condition during training.
-"""
+    Every video also yields a caption derived from its filename
+    (`v_BasketballDunk_g14_c06.avi` -> "Basketball Dunk"), which is used as the
+    text condition during training.
+
+    The caption style is selectable. `"class"` uses the bare action name;
+    `"rich"` uses the descriptive caption from `honey.data.captions`, which
+    states what the subject is doing and how the shot looks. The rich style is
+    the one that conditions the model: the class names are identical for every
+    clip of a class, so a network can fit them without ever reading the
+    prompt.
+    """
 
 from __future__ import annotations
 
@@ -27,6 +34,12 @@ def caption_from_path(path: Path) -> str:
     `v_BasketballDunk_g14_c06.avi` becomes "Basketball dunk". The action name
     in UCF101 is CamelCase, so it is split into words before being lowercased;
     CLIP handles natural phrases far better than run-together identifiers.
+
+    This is the *class* caption. It is kept because it is the label the corpus
+    is actually built from, but on its own it teaches the network very little:
+    every clip of a class carries the same string, so the loss can be
+    satisfied without reading the prompt at all. See `honey.data.captions`
+    for the descriptive captions used for training.
     """
 
     stem = path.stem
@@ -94,6 +107,7 @@ class VideoClipDataset(Dataset):
         extensions: tuple[str, ...] = (".avi", ".mp4", ".mkv", ".webm", ".mov"),
         deterministic: bool = False,
         max_clips_per_video: int = 1,
+        caption_style: str = "rich",
     ):
         self.root = Path(root)
         self.resolution = resolution
@@ -102,6 +116,11 @@ class VideoClipDataset(Dataset):
         self.extensions = extensions
         self.deterministic = deterministic
         self.max_clips_per_video = max(1, max_clips_per_video)
+        if caption_style not in ("rich", "class"):
+            raise ValueError(
+                f"unknown caption style {caption_style!r}; use 'rich' or 'class'"
+            )
+        self.caption_style = caption_style
 
         if not self.root.exists():
             raise FileNotFoundError(f"video root not found: {self.root}")
@@ -120,13 +139,24 @@ class VideoClipDataset(Dataset):
             ]
             if not videos:
                 raise FileNotFoundError(f"no videos under {self.root}")
-            self.captions = [caption_from_path(p) for p in videos]
+            self.captions = [
+                self._caption_for(p) for p in videos
+            ]
             self.samples = list(zip(videos, self.captions))
 
         self._frame_counts: dict[Path, int] = {}
 
     def __len__(self) -> int:
         return len(self.samples) * self.max_clips_per_video
+
+    def _caption_for(self, path: Path) -> str:
+        """The caption this clip is conditioned on."""
+
+        if self.caption_style == "class":
+            return caption_from_path(path)
+        from .captions import caption_for
+
+        return caption_for(path)
 
     def _frame_count(self, path: Path) -> int:
         """Number of frames in a video, cached after the first read."""

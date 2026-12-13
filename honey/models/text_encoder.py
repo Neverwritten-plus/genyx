@@ -141,8 +141,24 @@ class TextEncoder(nn.Module):
         self,
         prompts: list[str],
         path: str | Path | None = None,
+        alpha: float = 0.1,
     ) -> Path:
-        """Fit and store the token and summary statistics."""
+        """Fit and store the token and summary statistics.
+
+        `alpha` is the ridge that keeps the whitening honest. The caption set
+        is far smaller than the embedding dimension, so the covariance is rank
+        deficient: most of its eigenvalues are ~0, and the plain inverse
+        square root amplifies those empty directions without limit. The
+        flooring at 1e-2 still leaves a 10x amplification of noise, which
+        flattens the semantic geometry — measured on the UCF captions, two
+        paraphrases of the *same* action ended up further apart than two
+        different actions.
+
+        With a ridge the eigenvalues become `e + alpha * top`, so no direction
+        is amplified by more than `1/sqrt(alpha)`. The structure survives:
+        paraphrases of one action stay closer together than different actions,
+        which is what lets a user's own wording reach a trained class.
+        """
 
         path = Path(path) if path else self.stats_path
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -178,10 +194,12 @@ class TextEncoder(nn.Module):
         eigenvalues = eigenvalues.clamp(min=0)
         top = eigenvalues.max().clamp(min=1e-12)
         # The caption set has fewer members than the embedding dimension, so
-        # the covariance is rank deficient. Flooring the eigenvalues keeps the
-        # transform from amplifying directions that carry no signal.
-        relative = (eigenvalues / top).clamp(min=1e-2)
-        summary_project = eigenvectors @ torch.diag(relative.pow(-0.5)) @ eigenvectors.T
+        # the covariance is rank deficient. A ridge keeps the transform from
+        # amplifying directions that carry no signal.
+        ridge = alpha * top
+        summary_project = (
+            eigenvectors @ torch.diag((eigenvalues + ridge).pow(-0.5)) @ eigenvectors.T
+        )
 
         np.savez(
             path,

@@ -35,6 +35,7 @@ from .train_utils import (
     warmup_lr,
     write_jsonl,
 )
+from .training_reliability import CheckpointStore, rng_state
 
 
 def build_dataset(cfg, synthetic: bool):
@@ -157,10 +158,15 @@ def main() -> None:
 
     ckpt_dir = Path(cfg.train.checkpoint_dir)
     log_path = ckpt_dir / "vae_train.jsonl"
+    store = CheckpointStore(ckpt_dir, prefix="vae")
     start_step = 0
     if args.resume and Path(args.resume).exists():
-        start_step = load_checkpoint(args.resume, model, ema, optimizer, device)
+        start_step, restored = store.load(
+            model, Path(args.resume), ema=ema, optimizer=optimizer, map_location=device
+        )
         print(f"[honey] resumed from step {start_step}")
+        if restored:
+            print("[honey] the random stream was restored with the checkpoint")
 
     step = start_step
     timer = Timer()
@@ -223,20 +229,26 @@ def main() -> None:
                 write_jsonl(log_path, {"step": step, **avg, "lr": lr, "elapsed": elapsed})
 
             if step % cfg.train.save_every == 0:
-                save_checkpoint(
-                    ckpt_dir / "vae_last.pt",
+                store.save(
                     model,
-                    ema,
-                    optimizer,
-                    step,
-                    cfg.to_dict(),
+                    step=step,
+                    ema=ema,
+                    optimizer=optimizer,
+                    config=cfg.to_dict(),
+                    score=-running.get("l1", 0.0) if running else None,
+                    rng=rng_state(),
                 )
                 print(f"[honey] saved checkpoint at step {step}", flush=True)
 
-    save_checkpoint(
-        ckpt_dir / "vae_last.pt", model, ema, optimizer, step, cfg.to_dict()
+    store.save(
+        model,
+        step=step,
+        ema=ema,
+        optimizer=optimizer,
+        config=cfg.to_dict(),
+        rng=rng_state(),
     )
-    print(f"[honey] done in {timer.elapsed:.0f}s -> {ckpt_dir / 'vae_last.pt'}")
+    print(f"[honey] done in {timer.elapsed:.0f}s -> {store.latest_path}")
 
 
 if __name__ == "__main__":

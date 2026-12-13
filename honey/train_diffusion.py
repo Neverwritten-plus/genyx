@@ -37,6 +37,7 @@ from .train_utils import (
     warmup_lr,
     write_jsonl,
 )
+from .training_reliability import CheckpointStore, LossGuard, rng_state
 
 
 def write_preview(unet, vae, diffusion, text_encoder, device, ckpt_dir, step, cfg):
@@ -76,6 +77,27 @@ def write_preview(unet, vae, diffusion, text_encoder, device, ckpt_dir, step, cf
         return None
     finally:
         unet.train(was_training)
+
+
+def measure_retrieval(unet, vae, text_encoder, diffusion, dataset, device, count: int = 10):
+    """How often the model's own loss prefers the clip's real caption.
+
+    This is the metric that says whether the prompt is being read. The
+    paired text gap says the same thing but with far less power: the
+    difference between two losses is small next to the variance of either
+    one, so it needs thousands of clips to become significant. Retrieval
+    asks a sharper question and settles it with ten.
+    """
+
+    from .evaluate import caption_retrieval
+
+    try:
+        return caption_retrieval(
+            unet, vae, text_encoder, diffusion, dataset, device, count=count
+        )
+    except Exception as error:  # a metric must never kill a training run
+        print(f"[honey] retrieval measurement failed: {error}", flush=True)
+        return None
 
 
 def measure_text_gap(unet, vae, text_encoder, diffusion, dataset, device, count: int = 6):
@@ -279,10 +301,18 @@ def main() -> None:
 
     ckpt_dir = Path(cfg.train.checkpoint_dir)
     log_path = ckpt_dir / "diffusion_train.jsonl"
+    store = CheckpointStore(ckpt_dir, prefix="diffusion")
+    loss_guard = LossGuard()
     start_step = 0
     if args.resume and Path(args.resume).exists():
-        start_step = load_checkpoint(args.resume, unet, ema, optimizer, device)
+        # The store verifies the digest before it loads, so a checkpoint that
+        # was truncated on the way to disk is refused rather than resumed.
+        start_step, restored = store.load(
+            unet, Path(args.resume), ema=ema, optimizer=optimizer, map_location=device
+        )
         print(f"[honey] resumed from step {start_step}")
+        if restored:
+            print("[honey] the random stream was restored with the checkpoint")
 
     step = start_step
     timer = Timer()
@@ -353,6 +383,21 @@ def main() -> None:
 
             step += 1
             loss_value = float(loss.detach()) * accum
+
+            # A loss that is not a number poisons the weights, the EMA and
+            # every checkpoint after it. Stop here, with the last good
+            # checkpoint intact, rather than training on noise for an hour.
+            ok, why = loss_guard.check(loss_value)
+            if not ok:
+                loss_guard.note_step(step)
+                print(f"[honey] stopping at step {step}: {why}", flush=True)
+                print(
+                    f"[honey] the last good loss was {loss_guard.last_good}",
+                    flush=True,
+                )
+                done = True
+                break
+
             running["loss"] = running.get("loss", 0.0) + loss_value
             running["mse"] = running.get("mse", 0.0) + loss_value
 
@@ -369,13 +414,14 @@ def main() -> None:
                 write_jsonl(log_path, {"step": step, **avg, "lr": lr, "elapsed": elapsed})
 
             if step % cfg.train.save_every == 0:
-                save_checkpoint(
-                    ckpt_dir / "diffusion_last.pt",
+                store.save(
                     unet,
-                    ema,
-                    optimizer,
-                    step,
-                    cfg.to_dict(),
+                    step=step,
+                    ema=ema,
+                    optimizer=optimizer,
+                    config=cfg.to_dict(),
+                    score=-running.get("mse", 0.0) if running else None,
+                    rng=rng_state(),
                 )
                 print(f"[honey] saved checkpoint at step {step}", flush=True)
 
@@ -393,21 +439,41 @@ def main() -> None:
                         f"gap={gap['gap']:+.6f} +/- {gap['gap_stderr']:.6f}",
                         flush=True,
                     )
-                    write_jsonl(
-                        log_path,
-                        {
-                            "step": step,
-                            "text_correct": gap["correct"],
-                            "text_mismatched": gap["mismatched"],
-                            "text_gap": gap["gap"],
-                            "text_gap_stderr": gap["gap_stderr"],
-                        },
+                retrieval = measure_retrieval(
+                    unet, vae, text_encoder, diffusion, dataset, device
+                )
+                if retrieval is not None:
+                    print(
+                        f"[honey] retrieval at step {step}: "
+                        f"top1={retrieval['top1']}/{retrieval['clips']} "
+                        f"(chance {retrieval['chance']:.2f}) "
+                        f"mean_rank={retrieval['mean_rank']:.2f}",
+                        flush=True,
                     )
+                write_jsonl(
+                    log_path,
+                    {
+                        "step": step,
+                        "text_correct": gap["correct"] if gap else None,
+                        "text_mismatched": gap["mismatched"] if gap else None,
+                        "text_gap": gap["gap"] if gap else None,
+                        "text_gap_stderr": gap["gap_stderr"] if gap else None,
+                        "retrieval_top1": retrieval["top1"] if retrieval else None,
+                        "retrieval_clips": retrieval["clips"] if retrieval else None,
+                        "retrieval_candidates": retrieval["candidates"] if retrieval else None,
+                        "retrieval_mean_rank": retrieval["mean_rank"] if retrieval else None,
+                    },
+                )
 
-    save_checkpoint(
-        ckpt_dir / "diffusion_last.pt", unet, ema, optimizer, step, cfg.to_dict()
+    store.save(
+        unet,
+        step=step,
+        ema=ema,
+        optimizer=optimizer,
+        config=cfg.to_dict(),
+        rng=rng_state(),
     )
-    print(f"[honey] done in {timer.elapsed:.0f}s -> {ckpt_dir / 'diffusion_last.pt'}")
+    print(f"[honey] done in {timer.elapsed:.0f}s -> {store.latest_path}")
 
 
 if __name__ == "__main__":

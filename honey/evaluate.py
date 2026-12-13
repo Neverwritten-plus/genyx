@@ -34,17 +34,108 @@ def build_vae_model(cfg: Config, device: torch.device) -> VideoVAE:
 
 
 def pick_distinct(dataset: VideoClipDataset, count: int) -> list[int]:
-    """Indices of videos with distinct captions, spread across the corpus."""
+    """Indices of videos with distinct captions, spread across the corpus.
+
+    With the descriptive captions every clip has its own caption, so
+    "distinct caption" would mean "distinct clip" and the retrieval test
+    would compare ten near-identical prompts. What the test needs is
+    distinct *actions*, so the class of the filename is used when the
+    dataset exposes one.
+    """
 
     seen: set[str] = set()
     picked: list[int] = []
-    for index, (_, caption) in enumerate(dataset.samples):
-        if caption not in seen:
-            seen.add(caption)
-            picked.append(index)
+    for index, (path, caption) in enumerate(dataset.samples):
+        key = getattr(path, "stem", caption)
+        try:
+            from .data.captions import action_name
+
+            key = action_name(path)
+        except Exception:
+            key = caption
+        if key in seen:
+            continue
+        seen.add(key)
+        picked.append(index)
         if len(picked) == count:
             break
     return picked
+
+
+def caption_retrieval(
+    unet,
+    vae,
+    text_encoder,
+    diffusion,
+    dataset,
+    device,
+    count: int = 20,
+    timestep: int = 150,
+    seed: int = 0,
+):
+    """How often the model's own loss prefers the *right* caption.
+
+    The paired gap compares two losses, and the difference between them is
+    small next to the variance of a single loss, so a real dependence on the
+    prompt hides inside the error bars. Retrieval asks a sharper question:
+    given a noisy clip, which caption does the model prefer? If the model
+    reads the prompt, the correct caption wins far more often than chance.
+
+    Every clip is scored against every candidate caption on the *same* noisy
+    latent and the *same* noise, so the comparison is paired. The result is
+    the top-1 accuracy over the candidate set and the mean rank of the
+    correct caption (1 is best).
+    """
+
+    indices = pick_distinct(dataset, count)
+    if len(indices) < 2:
+        raise ValueError("caption retrieval needs at least two clips")
+
+    items = [dataset[i] for i in indices]
+    captions = [dataset.samples[i][1] for i in indices]
+    candidates = list(dict.fromkeys(captions))
+
+    video = torch.stack([item["video"] for item in items]).to(device)
+    with torch.no_grad():
+        latents = vae.encode(video)
+
+    generator = torch.Generator(device="cpu").manual_seed(seed)
+    noise = torch.randn(latents.shape, generator=generator).to(device)
+    t = torch.full((len(items),), int(timestep), device=device, dtype=torch.long)
+    noisy = diffusion.q_sample(latents, t, noise)
+
+    losses = torch.zeros(len(items), len(candidates))
+    with torch.no_grad():
+        for column, candidate in enumerate(candidates):
+            context = text_encoder.encode([candidate] * len(items)).to(device)
+            prediction = unet(noisy, t, context)
+            per_sample = ((prediction - noise) ** 2).flatten(start_dim=1).mean(dim=1)
+            losses[:, column] = per_sample.cpu()
+
+    correct_column = [candidates.index(caption) for caption in captions]
+    correct_losses = losses[torch.arange(len(items)), correct_column]
+
+    top1 = 0
+    ranks = []
+    for row in range(len(items)):
+        order = torch.argsort(losses[row])
+        rank = int((order == correct_column[row]).nonzero()[0].item()) + 1
+        ranks.append(rank)
+        if rank == 1:
+            top1 += 1
+
+    chance = 1.0 / len(candidates)
+    return {
+        "clips": len(items),
+        "candidates": len(candidates),
+        "timestep": int(timestep),
+        "top1": top1,
+        "top1_accuracy": top1 / len(items),
+        "chance": chance,
+        "mean_rank": sum(ranks) / len(ranks),
+        "mean_correct_loss": float(correct_losses.mean()),
+        "captions": captions,
+    }
 
 
 def conditional_gap(
