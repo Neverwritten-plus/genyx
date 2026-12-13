@@ -125,28 +125,49 @@ def status() -> dict:
 def remote_status() -> dict:
     """Describe the free GPU path, and whether it can be reached right now.
 
-    The check is cheap: it asks the Space for its configuration. When the
-    shared ZeroGPU quota for this machine is used up, the Space says so in
-    its answer, and that is reported rather than hidden.
+    Two things have to be true for a clip to come back from a Space: the
+    Space has to be up, and the shared ZeroGPU quota for this machine has to
+    have something left in it. Asking the Space whether it is up says
+    nothing about the second, so the outcome of the last run is read back
+    and reported: a quota that is spent is a reason not to offer the path,
+    not a reason to pretend it is there.
     """
 
     from .space_generate import DEFAULT_SPACE
 
     result: dict[str, object] = {
         "available": False,
+        "reachable": False,
         "space": DEFAULT_SPACE,
         "spaceId": DEFAULT_SPACE,
         "hardware": "NVIDIA A10G (24 GB, Hugging Face ZeroGPU)",
         "weights": "upstream open weights, unmodified",
         "error": "",
+        "quota": "unknown",
     }
 
     try:
         from . import remote_space
+        from .quota import quota_state
 
         space = remote_space.describe(DEFAULT_SPACE)
-        result["available"] = True
         result["space"] = space["host"]
+        # The Space is up. Whether the shared quota it draws on is spent is
+        # a separate fact, kept here, because only a run can tell.
+        result["reachable"] = True
+        result["available"] = True
+
+        quota = quota_state(DEFAULT_SPACE)
+        result["quota"] = (
+            "spent"
+            if quota["exhausted"]
+            else "restored" if quota["known"] else "unknown"
+        )
+        if quota["exhausted"]:
+            result["error"] = (
+                quota["message"]
+                or "The shared free GPU quota for this machine is spent."
+            )
     except Exception as error:
         result["error"] = str(error)[:400]
 

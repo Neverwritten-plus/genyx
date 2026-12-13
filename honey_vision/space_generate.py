@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import remote_space
+from . import quota, remote_space
 from .remote_run import build_values, upstream_for
 
 #: The Space used when the caller does not name one.
@@ -104,8 +104,18 @@ def generate_clip(
 
     started = time.perf_counter()
     with remote_space.run_token(token):
-        result = remote_space.run(space_id, api_name, values, timeout=TIMEOUT)
+        try:
+            result = remote_space.run(space_id, api_name, values, timeout=TIMEOUT)
+        except RuntimeError as error:
+            # A Space that has run out of quota says so in its own words.
+            # That is worth remembering, because the status check cannot
+            # see it and would otherwise offer a path that cannot work.
+            if quota.is_quota_message(str(error)):
+                quota.note_exhausted(space_id, str(error))
+            raise
     elapsed = time.perf_counter() - started
+
+    quota.note_success(space_id)
 
     from .remote_run import _find_video
 

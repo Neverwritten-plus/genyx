@@ -45,6 +45,7 @@ interface VisionState {
     hardware?: string;
     weights?: string;
     error?: string;
+    quota?: string;
   };
   core?: {
     ready: boolean;
@@ -104,10 +105,16 @@ export function HoneyVisionStudio() {
         if (cancelled) return;
         setModel(data);
         // A machine with no GPU is not a machine that cannot make video, so
-        // the free GPU path is chosen for it automatically, and the local
-        // HONEY model when the free GPU is out of quota.
-        if (!data.ready && (data.remote?.available ?? false)) {
-          setBackend("remote");
+        // the backend that can actually run is chosen for it: the free GPU
+        // Space when it has quota left, and HONEY Core, our own model,
+        // when the shared quota is spent.
+        if (!data.ready) {
+          const quotaSpent = data.remote?.quota === "spent";
+          if ((data.remote?.available ?? false) && !quotaSpent) {
+            setBackend("remote");
+          } else if (data.core?.ready ?? false) {
+            setBackend("core");
+          }
         }
       })
       .catch(() => {
@@ -355,7 +362,12 @@ export function HoneyVisionStudio() {
                     This machine {localReady ? "" : "(no GPU here)"}
                   </SelectItem>
                   <SelectItem value="remote" disabled={!remoteReady}>
-                    A free GPU {remoteReady ? "" : "(unreachable)"}
+                    A free GPU{" "}
+                    {remoteReady
+                      ? ""
+                      : model?.remote?.quota === "spent"
+                        ? "(quota spent)"
+                        : "(unreachable)"}
                   </SelectItem>
                   <SelectItem value="core" disabled={!coreReady}>
                     HONEY Core {coreReady ? "" : "(still training)"}
@@ -364,7 +376,9 @@ export function HoneyVisionStudio() {
               </Select>
               <p className="text-xs text-muted-foreground">
                 {backend === "remote"
-                  ? `The clip is generated on ${model?.remote?.space ?? "a free GPU Space"} and comes back to the browser. The weights are the upstream open ones, unmodified.`
+                  ? model?.remote?.quota === "spent"
+                    ? "The shared free GPU quota for this machine is spent. A Hugging Face token raises it, and the clip is still generated on the Space — upstream open weights, unmodified."
+                    : `The clip is generated on ${model?.remote?.space ?? "a free GPU Space"} and comes back to the browser. The weights are the upstream open ones, unmodified.`
                   : backend === "core"
                     ? "HONEY, our own model, runs on the CPU of this machine. Every frame is synthesised from scratch."
                     : "The foundation model runs locally on the GPU of this machine."}

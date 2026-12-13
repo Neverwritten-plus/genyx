@@ -145,6 +145,12 @@ def sample(
         str(fps),
         "--scale",
         str(scale),
+        # The checkpoints are resolved here rather than left to the sampler,
+        # so the sampler is given the file that was actually found.
+        "--vae",
+        str(vae),
+        "--unet",
+        str(unet),
     ]
 
     if frames is not None:
