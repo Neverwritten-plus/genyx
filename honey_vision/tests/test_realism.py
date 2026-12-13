@@ -6,6 +6,8 @@ import unittest
 
 import numpy as np
 
+from honey_vision.evaluate import motion_magnitude as _motion
+from honey_vision.evaluate import sharpness as _sharpness
 from honey_vision.prompt import (
     choose_profile,
     default_negative_prompt,
@@ -150,6 +152,52 @@ class TestRefinement(unittest.TestCase):
 
         self.assertLess(float(bigger[0, 0:2, :, :].mean()), 60.0)
         self.assertGreater(float(bigger[0, 6:, :, :].mean()), 200.0)
+
+    def test_the_refinement_pass_keeps_the_edges_sharp(self):
+        """The second pass must not undo the detail the sampler produced.
+
+        A blur that is applied before an upscale looks fine on a small frame
+        and turns the delivered clip into mush, so the sharpness of the
+        refined clip is measured at the same resolution as the raw one.
+        """
+
+        rng = np.random.default_rng(7)
+        base = rng.integers(0, 200, size=(48, 48, 3), dtype=np.uint8)
+        frames = np.stack([np.clip(base.astype(np.int16) + index * 8, 0, 255).astype(np.uint8)
+                           for index in range(6)])
+
+        plan = RefinePlan(temporal=0.25, sharpen=0.30, contrast=0.04, saturation=0.02)
+
+        refined = refine_clip(frames, plan)
+
+        self.assertGreater(_sharpness(refined), _sharpness(frames) * 0.95)
+
+    def test_the_refinement_pass_keeps_the_motion(self):
+        """Suppressing flicker must not flatten the movement in the clip."""
+
+        rng = np.random.default_rng(11)
+        base = rng.integers(0, 200, size=(48, 48, 3), dtype=np.uint8)
+        frames = np.stack([np.roll(base, index * 3, axis=1) for index in range(6)])
+
+        plan = RefinePlan(temporal=0.25, sharpen=0.30, contrast=0.04, saturation=0.02)
+
+        refined = refine_clip(frames, plan)
+
+        self.assertGreater(_motion(refined), _motion(frames) * 0.9)
+
+    def test_the_upscale_keeps_the_edge_where_it_was(self):
+        """An upscale must place the transition, not smear it."""
+
+        frame = np.zeros((16, 16, 3), dtype=np.uint8)
+        frame[:, 8:, :] = 255
+        frames = frame[None, ...]
+
+        bigger = upscale(frames, 2)
+
+        column = bigger[0, :, :, 0].mean(axis=0)
+        self.assertGreater(float(column.max()), 235.0)
+        self.assertLess(float(column.min()), 20.0)
+        self.assertLess(float(np.abs(np.diff(column) > 20).sum()), 4)
 
     def test_refine_clip_returns_uint8(self):
         frames = np.full((4, 16, 16, 3), 120.0, dtype=np.float32)

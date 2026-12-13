@@ -38,17 +38,24 @@ def motion_magnitude(frames: np.ndarray) -> float:
 
     if frames.shape[0] < 2:
         return 0.0
-    array = frames.astype(np.float32)
-    return float(np.abs(array[1:] - array[:-1]).mean())
+    total = 0.0
+    for index in range(frames.shape[0] - 1):
+        pair = frames[index + 1].astype(np.float32) - frames[index].astype(np.float32)
+        total += float(np.abs(pair).mean())
+        del pair
+    return total / (frames.shape[0] - 1)
 
 
 def sharpness(frames: np.ndarray) -> float:
     """Mean gradient magnitude. Higher means crisper edges."""
 
-    grey = frames.astype(np.float32).mean(axis=-1)
-    dx = np.abs(np.diff(grey, axis=2)).mean() if grey.shape[2] > 1 else 0.0
-    dy = np.abs(np.diff(grey, axis=1)).mean() if grey.shape[1] > 1 else 0.0
-    return float((dx + dy) / 2)
+    total = 0.0
+    for frame in frames:
+        grey = frame.astype(np.float32).mean(axis=-1)
+        dx = np.abs(np.diff(grey, axis=1)).mean() if grey.shape[1] > 1 else 0.0
+        dy = np.abs(np.diff(grey, axis=0)).mean() if grey.shape[0] > 1 else 0.0
+        total += float((dx + dy) / 2)
+    return total / max(frames.shape[0], 1)
 
 
 def temporal_consistency_from_pixels(frames: np.ndarray) -> float:
@@ -56,13 +63,13 @@ def temporal_consistency_from_pixels(frames: np.ndarray) -> float:
 
     if frames.shape[0] < 2:
         return 1.0
-    array = frames.astype(np.float32)
     scores = []
-    for index in range(array.shape[0] - 1):
-        a = array[index].reshape(-1)
-        b = array[index + 1].reshape(-1)
+    for index in range(frames.shape[0] - 1):
+        a = frames[index].astype(np.float32).reshape(-1)
+        b = frames[index + 1].astype(np.float32).reshape(-1)
         denominator = float(np.linalg.norm(a) * np.linalg.norm(b))
         scores.append(float(a @ b / denominator) if denominator else 0.0)
+        del a, b
     return float(np.mean(scores))
 
 

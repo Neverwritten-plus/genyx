@@ -88,6 +88,9 @@ def temporal_stabilize(
     The second is per-frame noise. Each frame is pulled towards its
     neighbours, but only where the picture is not actually moving: a still
     frame is stabilised, a fast one is left alone.
+
+    The frames are processed one at a time, so a long clip does not need a
+    second full-size buffer.
     """
 
     array = _to_float(frames)
@@ -98,16 +101,18 @@ def temporal_stabilize(
     means = array.reshape(count, -1).mean(axis=1).astype(np.float32)
     residual = means - _moving_average(means, 5)
 
-    corrected = array.copy()
-    for index in range(count):
-        corrected[index] = array[index] - strength * residual[index]
+    out = np.empty_like(array)
+    out[0] = array[0] - strength * residual[0]
+    out[count - 1] = array[count - 1] - strength * residual[count - 1]
 
-    out = corrected.copy()
     for index in range(1, count - 1):
-        neighbour = (corrected[index - 1] + corrected[index + 1]) * 0.5
-        motion = float(np.mean(np.abs(neighbour - corrected[index])))
+        previous = array[index - 1] - strength * residual[index - 1]
+        current = array[index] - strength * residual[index]
+        following = array[index + 1] - strength * residual[index + 1]
+        neighbour = (previous + following) * 0.5
+        motion = float(np.mean(np.abs(neighbour - current)))
         weight = strength * math.exp(-motion / max(motion_threshold, 1e-6))
-        out[index] = corrected[index] + weight * (neighbour - corrected[index])
+        out[index] = current + weight * (neighbour - current)
     return out
 
 
@@ -187,9 +192,16 @@ def grain(frames: np.ndarray, amount: float = 0.0, seed: int = 0) -> np.ndarray:
 
 
 def _cubic(t: np.ndarray) -> np.ndarray:
+    """The Catmull-Rom kernel, sampled at the given offsets.
+
+    The kernel peaks at 1 for an offset of 0 and reaches 0 at an offset of 2,
+    which is what makes a four-tap interpolation reproduce the sample it lands
+    on instead of blurring it.
+    """
+
     absolute = np.abs(t)
-    inner = 1.5 * absolute**3 - 0.5 * absolute**5
-    outer = 2.0 * absolute**3 - 3.0 * absolute**2 + 1.0
+    inner = 1.5 * absolute**3 - 2.5 * absolute**2 + 1.0
+    outer = -0.5 * absolute**3 + 2.5 * absolute**2 - 4.0 * absolute + 2.0
     return np.where(absolute <= 1.0, inner, np.where(absolute < 2.0, outer, 0.0))
 
 
@@ -225,39 +237,118 @@ def _resize_axis(array: np.ndarray, axis: int, out_length: int) -> np.ndarray:
     return out
 
 
-def upscale(frames: np.ndarray, factor: int = 2) -> np.ndarray:
-    """Bicubic upscale. It cannot invent detail, but it stops the clip from
-    being displayed at a size it was not rendered at."""
+def upscale(
+    frames: np.ndarray,
+    factor: int = 2,
+    chunk: int = 4,
+) -> np.ndarray:
+    """Upscale the clip so it is displayed at the size it deserves.
+
+    A Lanczos resample is used because it is the one filter that keeps the
+    edges of an upscaled picture sharp; the hand-rolled bicubic that used to
+    live here blurred them badly enough to undo any sharpen applied before
+    it.
+
+    The frames are resized a few at a time. A whole 49-frame clip at 512x512
+    costs several hundred megabytes as float32, and a sandbox that is also
+    running a development server does not have that to spare.
+    """
 
     array = _to_float(frames)
     if factor <= 1:
         return array
-    array = _resize_axis(array, 1, array.shape[1] * factor)
-    array = _resize_axis(array, 2, array.shape[2] * factor)
-    return array
+
+    try:
+        from PIL import Image
+    except ImportError:  # pragma: no cover - pillow is a dependency
+        Image = None
+
+    count = array.shape[0]
+    height = array.shape[1] * factor
+    width = array.shape[2] * factor
+
+    if Image is None:  # pragma: no cover - fallback for a missing pillow
+        out = _resize_axis(array, 1, height)
+        return _resize_axis(out, 2, width)
+
+    out = np.empty((count, height, width, 3), dtype=np.float32)
+
+    step = max(1, chunk)
+    for start in range(0, count, step):
+        piece = array[start : start + step]
+        for offset in range(piece.shape[0]):
+            resized = Image.fromarray(
+                np.clip(piece[offset], 0, 255).astype(np.uint8)
+            ).resize((width, height), Image.LANCZOS)
+            out[start + offset] = np.asarray(resized, dtype=np.float32)
+
+    return out
 
 
 def refine_clip(frames: np.ndarray, plan: RefinePlan) -> np.ndarray:
-    """Run the whole second pass and return uint8 frames."""
+    """Run the whole second pass and return uint8 frames.
 
-    array = _to_float(frames)
+    The clip is walked one frame at a time. A 49-frame 512x512 clip is a
+    hundred and fifty megabytes as float32, and a second pass that copies it
+    two or three times is enough to take a sandbox down; this one only holds
+    the frames it is working on and the output it is writing.
+    """
 
-    if plan.temporal:
-        array = temporal_stabilize(array, strength=plan.temporal)
-    if plan.sharpen:
-        array = sharpen(array, amount=plan.sharpen)
-    if plan.contrast or plan.saturation or plan.warmth:
-        array = grade(
-            array,
-            contrast=plan.contrast,
-            saturation=plan.saturation,
-            warmth=plan.warmth,
-        )
-    if plan.vignette:
-        array = vignette(array, strength=plan.vignette)
-    if plan.grain:
-        array = grain(array, amount=plan.grain, seed=0)
-    if plan.upscale and plan.upscale > 1:
-        array = upscale(array, factor=plan.upscale)
+    source = np.asarray(frames)
+    if source.ndim != 4:
+        raise ValueError(f"expected (T, H, W, 3) frames, got {source.shape}")
+    count = source.shape[0]
+    if count == 0:
+        return source.astype(np.uint8)
 
-    return _to_uint8(array)
+    factor = plan.upscale if plan.upscale > 1 else 1
+    height = source.shape[1] * factor
+    width = source.shape[2] * factor
+    out = np.empty((count, height, width, 3), dtype=np.uint8)
+
+    means = source.reshape(count, -1).mean(axis=1).astype(np.float32)
+    residual = means - _moving_average(means, 5)
+
+    for index in range(count):
+        frame = source[index].astype(np.float32)
+
+        if plan.temporal:
+            frame = frame - strength_shift(plan.temporal, residual[index])
+            if 0 < index < count - 1:
+                previous = source[index - 1].astype(np.float32) - strength_shift(
+                    plan.temporal, residual[index - 1]
+                )
+                following = source[index + 1].astype(np.float32) - strength_shift(
+                    plan.temporal, residual[index + 1]
+                )
+                neighbour = (previous + following) * 0.5
+                motion = float(np.mean(np.abs(neighbour - frame)))
+                weight = plan.temporal * math.exp(-motion / 12.0)
+                frame = frame + weight * (neighbour - frame)
+
+        batch = frame[None, ...]
+        if plan.contrast or plan.saturation or plan.warmth:
+            batch = grade(
+                batch,
+                contrast=plan.contrast,
+                saturation=plan.saturation,
+                warmth=plan.warmth,
+            )
+        if plan.vignette:
+            batch = vignette(batch, strength=plan.vignette)
+        if plan.grain:
+            batch = grain(batch, amount=plan.grain, seed=index)
+        if factor > 1:
+            batch = upscale(batch, factor=factor)
+        if plan.sharpen:
+            batch = sharpen(batch, amount=plan.sharpen)
+
+        out[index] = np.clip(batch[0], 0, 255).astype(np.uint8)
+
+    return out
+
+
+def strength_shift(strength: float, residual: float) -> float:
+    """How much brightness a frame is corrected by."""
+
+    return strength * residual

@@ -189,8 +189,9 @@ milliseconds:
   where the picture is not moving.
 * **a sharpen, a grade and a vignette** — the response a camera and a
   colourist would give it, not a flat frame.
-* **an upscale** — bicubic, so the clip is presented at the size it is
-  watched at. It cannot invent detail the model did not produce.
+* **an upscale** — a Lanczos resample, so the clip is presented at the size
+  it is watched at without softening its edges. It cannot invent detail the
+  model did not produce, but it does not throw away what was there.
 
 The pass is chosen by the quality preset:
 
