@@ -133,6 +133,23 @@ def generate_clip(
     effective_prompt = enhance_prompt(prompt)
     effective_negative = default_negative_prompt(negative_prompt)
 
+    # The cinematic contract turns camera direction into words, and character
+    # profiles keep a face the same from shot to shot. Both are applied
+    # after the style expansion so the camera terms read as the most
+    # important instruction, which is what they are.
+    from .characters import apply_profiles, consistency_report
+    from .cinematic import expand_cinematic
+    from .prompt import PROFILES
+
+    profile_clauses = ()
+    if described["profile"] in PROFILES:
+        chosen = PROFILES[described["profile"]]
+        profile_clauses = (chosen.shot, chosen.lens, chosen.lighting)
+
+    with_characters = apply_profiles(effective_prompt)
+    cinematic = expand_cinematic(with_characters, profile_clauses=profile_clauses)
+    effective_prompt = cinematic.expanded
+
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
 
@@ -207,6 +224,8 @@ def generate_clip(
         "effective_prompt": effective_prompt,
         "negative_prompt": effective_negative,
         "prompt_profile": described["profile"],
+        "camera_terms": cinematic.applied,
+        "characters": consistency_report(prompt)["characters"],
         "quality": quality,
         "refine": refined,
         "gate": gate.as_dict(),

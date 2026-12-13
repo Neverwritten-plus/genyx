@@ -37,7 +37,7 @@ from honey.train_utils import load_checkpoint, seed_everything  # noqa: E402
 def main() -> None:
     parser = argparse.ArgumentParser(description="Overfit the text binding")
     parser.add_argument("--config", default="/tmp/honey_diff2.json")
-    parser.add_argument("--unet", default="honey/checkpoints/diffusion_last.pt")
+    parser.add_argument("--unet", default="honey/checkpoints/diffusion_last.pt", help="empty string starts from random weights")
     parser.add_argument("--classes", type=int, default=4)
     parser.add_argument("--steps", type=int, default=400)
     parser.add_argument("--lr", type=float, default=2e-4)
@@ -49,7 +49,7 @@ def main() -> None:
     device = torch.device("cpu")
 
     vae, unet = build_models(cfg, device)
-    if Path(args.unet).exists():
+    if args.unet and Path(args.unet).exists():
         step = load_checkpoint(args.unet, unet)
         print(f"[honey] started from checkpoint at step {step}")
     else:
