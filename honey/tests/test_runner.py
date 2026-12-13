@@ -14,7 +14,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 from honey import runner
+from honey.media import write_video
 
 
 class TestSampleCommand(unittest.TestCase):
@@ -23,7 +26,12 @@ class TestSampleCommand(unittest.TestCase):
 
         directory = Path(tempfile.mkdtemp())
         output = directory / "out.mp4"
-        output.write_bytes(b"video")
+        # A real video, because the runner checks the file it is given
+        # before it hands it on.
+        frames = np.zeros((4, 32, 32, 3), dtype=np.uint8)
+        frames[:, :, :, 0] = np.linspace(0, 255, 32, dtype=np.uint8)[None, None, :]
+        frames[1:, :, :, 1] = 90
+        write_video(output, frames, fps=8)
 
         completed = subprocess.CompletedProcess(
             args=[], returncode=0, stdout="", stderr=""

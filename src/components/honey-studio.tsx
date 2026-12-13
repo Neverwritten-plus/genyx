@@ -41,6 +41,9 @@ export function HoneyStudio() {
   const [error, setError] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [model, setModel] = useState<HoneyState | null>(null);
+  const [gate, setGate] = useState<{ passed: boolean; checks: number } | null>(
+    null,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -74,6 +77,7 @@ export function HoneyStudio() {
 
     setError(null);
     setStatus("loading");
+    setGate(null);
 
     const fps = 12;
     const frames = Math.min(Math.max(Math.round(duration * fps), 8), 64);
@@ -94,8 +98,11 @@ export function HoneyStudio() {
       if (videoUrl) URL.revokeObjectURL(videoUrl);
       const url = URL.createObjectURL(blob);
       setVideoUrl(url);
+      const checks = Number(response.headers.get("X-Honey-Checks") ?? "0");
+      const passed = response.headers.get("X-Honey-Gate") === "passed";
+      setGate(checks > 0 ? { passed, checks } : null);
       setStatus("done");
-      toast.success("Video ready");
+      toast.success(passed ? "Video ready" : "Video ready (gate warnings)");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Sampling failed.";
       setError(message);
@@ -158,6 +165,14 @@ export function HoneyStudio() {
               <Loader2 className="size-4 animate-spin" />
               Sampling the diffusion process…
             </div>
+          )}
+
+          {gate && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              {gate.passed
+                ? `Quality gate passed — ${gate.checks} checks on the decoded clip.`
+                : `Quality gate flagged ${gate.checks} checks on the decoded clip.`}
+            </p>
           )}
 
           {status === "error" && error && (

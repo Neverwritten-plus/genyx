@@ -17,7 +17,45 @@ import sys
 import time
 from pathlib import Path
 
+from . import gates
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def expected_frames(unet: Path | None, requested: int | None) -> int | None:
+    """The frame count the sampler will write."""
+
+    if requested is None:
+        return None
+    try:
+        from .sample import checkpoint_config
+
+        config = checkpoint_config(unet) if unet else None
+    except Exception:
+        config = None
+
+    if config is None:
+        return requested
+
+    downsample = max(config.vae.temporal_downsample, 1)
+    return max(requested // downsample, 1) * downsample
+
+
+def expected_size(unet: Path | None, scale: int) -> tuple[int, int] | None:
+    """The pixel size the sampler will write."""
+
+    try:
+        from .sample import checkpoint_config
+
+        config = checkpoint_config(unet) if unet else None
+    except Exception:
+        config = None
+
+    if config is None:
+        return None
+
+    size = int(config.data.resolution) * max(int(scale), 1)
+    return size, size
 
 
 def default_vae() -> Path:
@@ -177,6 +215,26 @@ def sample(
         if not candidates:
             raise RuntimeError("HONEY reported success but wrote no video file.")
         output = candidates[0]
+
+    # The file is checked before it is handed on. A clip that decodes into
+    # the wrong number of frames, or that does not move at all, was not
+    # generated, whatever the sampler said.
+    report = gates.validate_video(
+        output,
+        frames=expected_frames(unet, frames),
+        fps=fps,
+        size=expected_size(unet, scale),
+    )
+    if not report.passed:
+        raise RuntimeError(f"HONEY wrote a video that failed the quality gate: {report.summary()}")
+
+    # The report is written next to the video so that the caller can say
+    # what was checked, rather than only whether it passed.
+    try:
+        report_path = output.with_suffix(".gate.json")
+        report_path.write_text(json.dumps(report.as_dict(), indent=1))
+    except OSError:
+        pass
 
     return output
 

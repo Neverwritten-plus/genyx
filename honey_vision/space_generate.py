@@ -66,11 +66,31 @@ def refine_remote_clip(path: str | Path, quality: str) -> dict:
     try:
         frames = load_clips([Path(path)])[0]
         refined = refine_clip(frames, plan)
-        write_video(path, refined, fps=16)
+        # The clip keeps the frame rate it came with; a second pass is not a
+        # reason to change how long the clip lasts.
+        write_video(path, refined, fps=_clip_fps(path))
     except Exception as error:  # a second pass must never lose a good clip
         return {"applied": False, "reason": str(error)[:200]}
 
     return {"applied": True, "plan": plan.as_dict()}
+
+
+def _clip_fps(path: str | Path) -> int:
+    """The frame rate of a file that is already written."""
+
+    try:
+        import av
+
+        container = av.open(str(path))
+        try:
+            stream = container.streams.video[0]
+            if stream.average_rate:
+                return int(round(float(stream.average_rate)))
+        finally:
+            container.close()
+    except Exception:
+        pass
+    return 16
 
 
 def generate_clip(
@@ -170,6 +190,17 @@ def generate_clip(
 
     refined = refine_remote_clip(output, quality)
 
+    # The clip is checked before it is handed on. A Space that returns a
+    # file with the wrong length, or a still image with a video extension,
+    # has not produced a clip, and the run must not be reported as a success.
+    from honey.gates import validate_video
+
+    gate = validate_video(output)
+    if not gate.passed:
+        raise RuntimeError(
+            f"the Space returned a video that failed the quality gate: {gate.summary()}"
+        )
+
     return {
         "path": str(output),
         "prompt": prompt,
@@ -178,6 +209,7 @@ def generate_clip(
         "prompt_profile": described["profile"],
         "quality": quality,
         "refine": refined,
+        "gate": gate.as_dict(),
         "seed": seed,
         "steps": steps,
         "resolution": [width, height],

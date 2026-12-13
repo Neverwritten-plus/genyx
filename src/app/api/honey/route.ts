@@ -61,18 +61,36 @@ export async function POST(request: Request) {
       stat(outputPath),
     ]);
 
+    // The gate report is written next to the video by the runner. It says
+    // what was checked, so the studio can show it rather than assert that
+    // the clip is good.
+    const gate = await readFile(
+      outputPath.replace(/\.mp4$/, ".gate.json"),
+      "utf8",
+    )
+      .then((text) => JSON.parse(text) as Record<string, unknown>)
+      .catch(() => null);
+
     // The response owns the bytes now, so the temporary file can go.
     await rm(outputPath, { force: true }).catch(() => undefined);
+    await rm(outputPath.replace(/\.mp4$/, ".gate.json"), { force: true }).catch(
+      () => undefined,
+    );
 
-    return new Response(new Uint8Array(buffer), {
-      status: 200,
-      headers: {
-        "Content-Type": "video/mp4",
-        "Content-Length": String(info.size),
-        "Cache-Control": "no-store",
-        "X-Honey-Bytes": String(info.size),
-      },
-    });
+    const headers: Record<string, string> = {
+      "Content-Type": "video/mp4",
+      "Content-Length": String(info.size),
+      "Cache-Control": "no-store",
+      "X-Honey-Bytes": String(info.size),
+    };
+    if (gate) {
+      headers["X-Honey-Gate"] = gate.passed ? "passed" : "failed";
+      headers["X-Honey-Checks"] = String(
+        (gate.checks as unknown[] | undefined)?.length ?? 0,
+      );
+    }
+
+    return new Response(new Uint8Array(buffer), { status: 200, headers });
   } catch {
     return NextResponse.json(
       { error: "The sampler did not produce a readable video file." },

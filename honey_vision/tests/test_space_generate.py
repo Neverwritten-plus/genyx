@@ -14,6 +14,24 @@ from honey_vision import remote_space, space_generate
 from honey_vision.runner import remote_status
 
 
+def _write_a_clip(space_id: str, remote_path: str, destination):
+    """Stand in for the download by writing a real video.
+
+    The quality gate reads the file that was downloaded, so a test that
+    mocked the download away would be testing nothing.
+    """
+
+    import numpy as np
+
+    from honey.media import write_video
+
+    frames = np.zeros((6, 32, 32, 3), dtype=np.uint8)
+    frames[:, :, :, 0] = np.linspace(0, 255, 32, dtype=np.uint8)[None, None, :]
+    frames[1:, :, :, 1] = 80
+    write_video(destination, frames, fps=12)
+    return destination
+
+
 class TestRunToken(unittest.TestCase):
     def test_a_token_is_used_only_for_the_run_that_supplied_it(self):
         """A token somebody typed for this run must not outlive it."""
@@ -50,7 +68,7 @@ class TestRunToken(unittest.TestCase):
             return_value=[{"video": "/tmp/clip.mp4"}],
         ), mock.patch(
             "honey_vision.remote_space.download_file",
-            return_value=None,
+            side_effect=_write_a_clip,
         ):
             report = space_generate.generate_clip(
                 prompt="a wave",
@@ -136,7 +154,7 @@ class TestGenerateClip(unittest.TestCase):
             return_value=[{"video": "/tmp/clip.mp4"}],
         ), mock.patch(
             "honey_vision.remote_space.download_file",
-            return_value=None,
+            side_effect=_write_a_clip,
         ):
             report = space_generate.generate_clip(
                 prompt="a wave",
@@ -165,7 +183,7 @@ class TestGenerateClip(unittest.TestCase):
             return_value=[{"video": "/tmp/clip.mp4"}],
         ), mock.patch(
             "honey_vision.remote_space.download_file",
-            return_value=None,
+            side_effect=_write_a_clip,
         ):
             report = space_generate.generate_clip(
                 prompt="a wave",
@@ -197,7 +215,7 @@ class TestGenerateClip(unittest.TestCase):
             side_effect=capture,
         ), mock.patch(
             "honey_vision.remote_space.download_file",
-            return_value=None,
+            side_effect=_write_a_clip,
         ):
             report = space_generate.generate_clip(
                 prompt="a woman smiles at the camera",
@@ -223,7 +241,7 @@ class TestGenerateClip(unittest.TestCase):
             return_value=[{"video": "/tmp/clip.mp4"}],
         ), mock.patch(
             "honey_vision.remote_space.download_file",
-            return_value=None,
+            side_effect=_write_a_clip,
         ):
             report = space_generate.generate_clip(
                 prompt="a wave",
@@ -250,7 +268,7 @@ class TestGenerateClip(unittest.TestCase):
             return_value=[{"video": "/tmp/clip.mp4"}],
         ), mock.patch(
             "honey_vision.remote_space.download_file",
-            return_value=None,
+            side_effect=_write_a_clip,
         ):
             report = space_generate.generate_clip(
                 prompt="a wave",
