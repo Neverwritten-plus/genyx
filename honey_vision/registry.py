@@ -106,6 +106,116 @@ REGISTRY: dict[str, ModelFacts] = {
             "https://huggingface.co/docs/diffusers/main/en/api/pipelines/wan",
         ),
     ),
+    "wan2.2-t2v-a14b": ModelFacts(
+        key="wan2.2-t2v-a14b",
+        name="Wan2.2 T2V A14B (MoE)",
+        repo_id="Wan-AI/Wan2.2-T2V-A14B-Diffusers",
+        pipeline_class="WanPipeline",
+        license="Apache-2.0",
+        commercial_use=(
+            "Permissive. The model card carries the same Apache-2.0 terms as Wan2.1, "
+            "with no rights claimed over generated content."
+        ),
+        parameters="27B total, 14B active (two-expert MoE)",
+        weight_size="two 14B experts plus umT5 text encoder",
+        inference_vram="~80 GB without offloading (model card); 24 GB with offload "
+        "and FP8 quantisation",
+        finetune_vram="DiffSynth-Studio ships Wan2.2 LoRA training with layer-by-layer "
+        "offload, FP8 quantisation and sequence parallelism",
+        native_resolution="480P and 720P",
+        native_frames="81 (5 s)",
+        native_fps="16",
+        quality=(
+            "Wan-Bench 2.0 claim of leading performance across most dimensions; "
+            "the card reports +65.6% images and +83.2% videos over Wan2.1"
+        ),
+        supports_t2v=True,
+        supports_i2v=False,
+        lora_support=(
+            "DiffSynth-Studio: Wan 2.2 LoRA training (rank 32, q,k,v,o + ffn.0,ffn.2) "
+            "with low-GPU-memory offload"
+        ),
+        notes=(
+            "The strongest permissive open model in the set and the closest thing to "
+            "a commercial-grade open video model. Too heavy for a 16 GB free GPU "
+            "unless it is offloaded and quantised."
+        ),
+        sources=(
+            "https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B",
+            "https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B-Diffusers",
+            "https://github.com/Wan-Video/Wan2.2",
+        ),
+    ),
+    "wan2.2-ti2v-5b": ModelFacts(
+        key="wan2.2-ti2v-5b",
+        name="Wan2.2 TI2V 5B (720P)",
+        repo_id="Wan-AI/Wan2.2-TI2V-5B-Diffusers",
+        pipeline_class="WanImageToVideoPipeline",
+        license="Apache-2.0",
+        commercial_use="Same permissive Apache-2.0 terms as the rest of the Wan family.",
+        parameters="5B",
+        weight_size="5B DiT plus the high-compression Wan2.2 VAE (16x16x4) and umT5",
+        inference_vram="~24 GB on a single RTX 4090 with model offload and t5 on CPU",
+        finetune_vram="DiffSynth-Studio ships Wan2.2 training paths with the same offload",
+        native_resolution="720P (1280x704)",
+        native_frames="81 (5 s)",
+        native_fps="24",
+        quality=(
+            "Model card: one of the fastest 720P@24fps models, and the fastest at that "
+            "resolution"
+        ),
+        supports_t2v=True,
+        supports_i2v=True,
+        lora_support="DiffSynth-Studio Wan 2.2 LoRA training, layer-by-layer offload",
+        notes=(
+            "The only 720P/24fps model in the set that fits a single consumer GPU, and "
+            "it does text-to-video and image-to-video with one checkpoint. This is the "
+            "best free-GPU candidate for high-resolution output."
+        ),
+        sources=(
+            "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B",
+            "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B-Diffusers",
+            "https://github.com/Wan-Video/Wan2.2",
+        ),
+    ),
+    "hunyuan-video": ModelFacts(
+        key="hunyuan-video",
+        name="HunyuanVideo 13B",
+        repo_id="tencent/HunyuanVideo",
+        pipeline_class="HunyuanVideoPipeline",
+        license="Tencent Hunyuan Community License",
+        commercial_use=(
+            "Royalty-free inside the territory, but the territory excludes the EU, the "
+            "UK and South Korea, and a licence must be requested if any product served "
+            "by the licensee exceeds 100M monthly active users. Outputs may not be "
+            "used to improve any other AI model."
+        ),
+        parameters="13B",
+        weight_size="~25 GB bf16; FP8 weights are published",
+        inference_vram="60 GB for 720px1280px129f, 45 GB for 544px960px129f; 80 GB "
+        "recommended",
+        finetune_vram="not published for this checkpoint; the project ships training "
+        "code for its own finetuning recipes",
+        native_resolution="1280x720 and 960x544",
+        native_frames="129",
+        native_fps="24",
+        quality=(
+            "60+ professional evaluators over 1,533 prompts; card reports the best "
+            "overall score of five baselines, strongest in motion quality"
+        ),
+        supports_t2v=True,
+        supports_i2v=False,
+        lora_support="community recipes only",
+        notes=(
+            "Rejected as the default: the licence is geographically limited and needs "
+            "review before a product can ship on it. Registered because its motion "
+            "quality is the benchmark for human movement."
+        ),
+        sources=(
+            "https://huggingface.co/tencent/HunyuanVideo",
+            "https://github.com/Tencent/HunyuanVideo",
+        ),
+    ),
     "cogvideox-2b": ModelFacts(
         key="cogvideox-2b",
         name="CogVideoX 2B",
@@ -235,13 +345,21 @@ three tests:
 * Wan2.1-I2V-14B gives the better image-to-video quality but needs ~90 GB of
   downloads and minutes per clip on a T4; it is registered for image-to-video
   work rather than as the default.
+* Wan2.2-TI2V-5B is the strongest option for high-resolution output on a
+  free GPU — 720P at 24 fps on one consumer card — and it is registered, but
+  it is a *fine-tuning* target rather than the default engine.
+* Wan2.2-T2V-A14B is the strongest permissive open model overall and needs
+  ~80 GB without offloading, so it is registered for a GPU-backed deployment.
+* HunyuanVideo has the best published motion quality of the set, but its
+  community licence excludes the EU, the UK and South Korea, so it is
+  registered for reference rather than shipped.
 * LTX-Video 2B is faster and trains most easily, but its licence requires a
   paid agreement above 10M USD of annual revenue.
 * CogVideoX-2B has the best-documented free-GPU training script and the
   smallest inference footprint, but it is the oldest of the three and is
   locked to 480x720 at 8 fps.
-* Mochi-1, HunyuanVideo 13B, Wan2.2 A14B and LTX-2 (19B/22B) need 22-80 GB and
-  are out of reach on a free GPU.
+* Mochi-1 and LTX-2 (19B/22B) need 22-80 GB and are out of reach on a free
+  GPU.
 * ZeroScope is CC-BY-NC-4.0 and Stable Video Diffusion cannot be controlled by
   text at all, so both fail the licence and the requirement list.
 """

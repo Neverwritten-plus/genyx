@@ -57,6 +57,37 @@ class TestRegistry(unittest.TestCase):
         for facts in REGISTRY.values():
             self.assertIn(facts.name, table)
 
+    def test_wan2_2_is_registered_with_its_real_licence(self):
+        """Wan2.2 is Apache-2.0 across the family, and the 5B runs at 24 fps."""
+
+        a14b = get_facts("wan2.2-t2v-a14b")
+        self.assertEqual(a14b.license, "Apache-2.0")
+        self.assertTrue(a14b.supports_t2v)
+        self.assertIn("14B active", a14b.parameters)
+
+        ti2v = get_facts("wan2.2-ti2v-5b")
+        self.assertEqual(ti2v.license, "Apache-2.0")
+        self.assertTrue(ti2v.supports_t2v)
+        self.assertTrue(ti2v.supports_i2v)
+        self.assertEqual(ti2v.native_fps, "24")
+
+    def test_hunyuan_is_registered_with_its_territory_limit(self):
+        """Its licence is not permissive, and the registry must say so."""
+
+        hunyuan = get_facts("hunyuan-video")
+        self.assertEqual(hunyuan.license, "Tencent Hunyuan Community License")
+        self.assertIn("EU", hunyuan.commercial_use)
+        self.assertIn("100M monthly active users", hunyuan.commercial_use)
+
+    def test_every_new_entry_cites_a_source(self):
+        """Nothing is recorded without somewhere to check it."""
+
+        for key in ("wan2.2-t2v-a14b", "wan2.2-ti2v-5b", "hunyuan-video"):
+            with self.subTest(model=key):
+                self.assertTrue(REGISTRY[key].sources)
+                for source in REGISTRY[key].sources:
+                    self.assertTrue(source.startswith("https://"))
+
 
 class TestPresets(unittest.TestCase):
     def test_presets_resolve(self):

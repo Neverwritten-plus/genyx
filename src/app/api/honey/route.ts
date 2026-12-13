@@ -23,6 +23,7 @@ export async function POST(request: Request) {
     frames?: number;
     fps?: number;
     scale?: number;
+    dialogue?: string;
   };
 
   try {
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
   const fps = Math.min(Math.max(Number(body.fps) || 12, 4), 30);
   const frames = Math.min(Math.max(Number(body.frames) || 32, 8), 64);
   const scale = Math.min(Math.max(Number(body.scale) || 4, 1), 8);
+  const dialogue = (body.dialogue ?? "").trim();
 
   const outputPath = path.join(
     OUTPUT_DIR,
@@ -49,7 +51,7 @@ export async function POST(request: Request) {
   );
 
   try {
-    await runSampler({ prompt, outputPath, steps, guidance, seed, frames, fps, scale });
+    await runSampler({ prompt, outputPath, steps, guidance, seed, frames, fps, scale, dialogue });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Sampling failed.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -71,9 +73,19 @@ export async function POST(request: Request) {
       .then((text) => JSON.parse(text) as Record<string, unknown>)
       .catch(() => null);
 
+    const voice = await readFile(
+      outputPath.replace(/\.mp4$/, ".voice.json"),
+      "utf8",
+    )
+      .then((text) => JSON.parse(text) as Record<string, unknown>)
+      .catch(() => null);
+
     // The response owns the bytes now, so the temporary file can go.
     await rm(outputPath, { force: true }).catch(() => undefined);
     await rm(outputPath.replace(/\.mp4$/, ".gate.json"), { force: true }).catch(
+      () => undefined,
+    );
+    await rm(outputPath.replace(/\.mp4$/, ".voice.json"), { force: true }).catch(
       () => undefined,
     );
 
@@ -88,6 +100,10 @@ export async function POST(request: Request) {
       headers["X-Honey-Checks"] = String(
         (gate.checks as unknown[] | undefined)?.length ?? 0,
       );
+    }
+    if (voice) {
+      headers["X-Honey-Speech"] = String(voice.speech_seconds ?? 0);
+      headers["X-Honey-Lip-Sync"] = String(voice.lip_sync ?? "");
     }
 
     return new Response(new Uint8Array(buffer), { status: 200, headers });
@@ -108,6 +124,7 @@ function runSampler({
   frames,
   fps,
   scale,
+  dialogue,
 }: {
   prompt: string;
   outputPath: string;
@@ -117,31 +134,38 @@ function runSampler({
   frames: number;
   fps: number;
   scale: number;
+  dialogue: string;
 }): Promise<void> {
   return new Promise((resolve, reject) => {
+    const args = [
+      "-m",
+      "honey.runner",
+      "sample",
+      "--prompt",
+      prompt,
+      "--output",
+      outputPath,
+      "--steps",
+      String(steps),
+      "--guidance",
+      String(guidance),
+      "--seed",
+      String(seed),
+      "--frames",
+      String(frames),
+      "--fps",
+      String(fps),
+      "--scale",
+      String(scale),
+    ];
+
+    if (dialogue) {
+      args.push("--dialogue", dialogue);
+    }
+
     const child = spawn(
       "python3",
-      [
-        "-m",
-        "honey.runner",
-        "sample",
-        "--prompt",
-        prompt,
-        "--output",
-        outputPath,
-        "--steps",
-        String(steps),
-        "--guidance",
-        String(guidance),
-        "--seed",
-        String(seed),
-        "--frames",
-        String(frames),
-        "--fps",
-        String(fps),
-        "--scale",
-        String(scale),
-      ],
+      args,
       { cwd: PROJECT_ROOT, stdio: ["ignore", "pipe", "pipe"] },
     );
 

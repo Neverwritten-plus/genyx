@@ -152,6 +152,7 @@ def sample(
     frames: int | None = None,
     fps: int = 8,
     scale: int = 1,
+    dialogue: str | None = None,
     timeout: float = 1800.0,
 ) -> Path:
     """Run a text-to-video sample and return the written video path."""
@@ -236,6 +237,20 @@ def sample(
     except OSError:
         pass
 
+    # Dialogue is added after the gate, because the gate describes the
+    # video the sampler produced. The mouth is driven by the loudness of
+    # the speech, so the motion is aligned with the audio but is not
+    # phoneme-accurate; the report says as much.
+    if dialogue and dialogue.strip():
+        from . import audio as honey_audio
+
+        voice_report = honey_audio.add_dialogue(output, dialogue, output, fps=fps)
+        try:
+            report_path = output.with_suffix(".voice.json")
+            report_path.write_text(json.dumps(voice_report, indent=1))
+        except OSError:
+            pass
+
     return output
 
 
@@ -255,6 +270,11 @@ def main() -> None:
     sample_parser.add_argument("--frames", type=int, default=None)
     sample_parser.add_argument("--fps", type=int, default=8)
     sample_parser.add_argument("--scale", type=int, default=1)
+    sample_parser.add_argument(
+        "--dialogue",
+        default=None,
+        help="a line of dialogue to speak over the clip",
+    )
 
     args = parser.parse_args()
 
@@ -272,6 +292,7 @@ def main() -> None:
         frames=args.frames,
         fps=args.fps,
         scale=args.scale,
+        dialogue=args.dialogue,
     )
     print(path)
 

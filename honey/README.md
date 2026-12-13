@@ -267,6 +267,27 @@ Lanczos upscale to the decoded frames. The model decodes at 64x64, and the
 upscale only makes that resolution presentable — it adds no detail that the
 model did not produce.
 
+## Dialogue, audio and lip-sync
+
+A clip can carry a spoken line:
+
+```bash
+python3 -m honey.runner sample --prompt "a woman speaking to camera" \
+  --output honey/samples/dialogue.mp4 \
+  --dialogue "You should have left when you had the chance."
+```
+
+The line is spoken by the local eSpeak NG voice, the mouth region of each
+frame is opened in step with the loudness of the speech, and the result is
+written as a single MP4 with an AAC audio track. The studio passes the same
+field through the API.
+
+What this is not: eSpeak NG publishes no per-phoneme timings, so the mouth
+is driven by loudness rather than by the phoneme being spoken. The motion is
+aligned with the audio and is an approximation of lip-sync, not a
+talking-head model. `honey/audio.py` says so at the top, the studio says so
+under the field, and the report written next to the video says so too.
+
 ## Web app
 
 The Next.js app exposes HONEY on the "HONEY model" tab of `/`. Both routes
@@ -275,7 +296,7 @@ checkpoint paths:
 
 ```
 GET  /api/honey/status   -> {"ready": true, "vaeCheckpoint": true, ...}
-POST /api/honey          -> { prompt, steps, guidance, seed, frames, fps, scale } -> video/mp4
+POST /api/honey          -> { prompt, steps, guidance, seed, frames, fps, scale, dialogue } -> video/mp4
 ```
 
 The browser studio tab remains the instant path and needs none of this.

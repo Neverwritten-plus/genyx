@@ -44,6 +44,10 @@ export function HoneyStudio() {
   const [gate, setGate] = useState<{ passed: boolean; checks: number } | null>(
     null,
   );
+  const [dialogue, setDialogue] = useState("");
+  const [speech, setSpeech] = useState<{ seconds: number; note: string } | null>(
+    null,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -86,7 +90,15 @@ export function HoneyStudio() {
       const response = await fetch("/api/honey", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: prompt.trim(), steps, guidance, seed, frames, fps }),
+        body: JSON.stringify({
+          prompt: prompt.trim(),
+          steps,
+          guidance,
+          seed,
+          frames,
+          fps,
+          dialogue: dialogue.trim(),
+        }),
       });
 
       if (!response.ok) {
@@ -101,6 +113,10 @@ export function HoneyStudio() {
       const checks = Number(response.headers.get("X-Honey-Checks") ?? "0");
       const passed = response.headers.get("X-Honey-Gate") === "passed";
       setGate(checks > 0 ? { passed, checks } : null);
+
+      const seconds = Number(response.headers.get("X-Honey-Speech") ?? "0");
+      const note = response.headers.get("X-Honey-Lip-Sync") ?? "";
+      setSpeech(seconds > 0 ? { seconds, note } : null);
       setStatus("done");
       toast.success(passed ? "Video ready" : "Video ready (gate warnings)");
     } catch (err) {
@@ -109,7 +125,7 @@ export function HoneyStudio() {
       setStatus("error");
       toast.error(message);
     }
-  }, [prompt, steps, guidance, seed, duration, videoUrl]);
+  }, [prompt, steps, guidance, seed, duration, videoUrl, dialogue]);
 
   const isLoading = status === "loading";
   const modelMissing = model !== null && !model.ready;
@@ -172,6 +188,12 @@ export function HoneyStudio() {
               {gate.passed
                 ? `Quality gate passed — ${gate.checks} checks on the decoded clip.`
                 : `Quality gate flagged ${gate.checks} checks on the decoded clip.`}
+            </p>
+          )}
+
+          {speech && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Dialogue spoken: {speech.seconds.toFixed(2)}s. {speech.note}.
             </p>
           )}
 
@@ -250,6 +272,22 @@ export function HoneyStudio() {
               rows={5}
               className="resize-none text-base"
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="honey-dialogue">Dialogue (optional)</Label>
+            <Textarea
+              id="honey-dialogue"
+              value={dialogue}
+              onChange={(event) => setDialogue(event.target.value)}
+              placeholder="You should have left when you had the chance."
+              rows={2}
+              className="resize-none text-base"
+            />
+            <p className="text-xs text-muted-foreground">
+              The line is spoken over the clip and the mouth is driven by the
+              speech — an approximation of lip-sync, not phoneme alignment.
+            </p>
           </div>
 
           <div className="space-y-3">
