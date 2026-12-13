@@ -7,6 +7,8 @@ metadata round trip, the training objective maths and the quality metrics.
 
 from __future__ import annotations
 
+import base64
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -213,6 +215,51 @@ class TestRunnerStatus(unittest.TestCase):
         self.assertIn("cuda", result)
         self.assertIn("note", result)
         self.assertEqual(result["defaultModel"], "Wan-AI/Wan2.1-T2V-1.3B-Diffusers")
+
+
+class TestImageToVideo(unittest.TestCase):
+    """The path from a still frame to a clip that starts at that frame."""
+
+    def test_a_data_url_is_accepted_as_the_starting_frame(self):
+        from honey_vision.runner import load_image
+
+        from PIL import Image
+
+        buffer = io.BytesIO()
+        Image.new("RGB", (16, 12), (10, 120, 200)).save(buffer, format="PNG")
+        payload = base64.b64encode(buffer.getvalue()).decode("ascii")
+
+        image = load_image(f"data:image/png;base64,{payload}")
+
+        self.assertEqual(image.size, (16, 12))
+        self.assertEqual(image.mode, "RGB")
+
+    def test_a_file_path_is_accepted_as_the_starting_frame(self):
+        from honey_vision.runner import load_image
+
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "start.png"
+            Image.new("RGB", (8, 8), (200, 10, 10)).save(path)
+
+            image = load_image(str(path))
+
+        self.assertEqual(image.size, (8, 8))
+
+    def test_an_image_selects_the_image_to_video_foundation(self):
+        """The text-to-video pipelines cannot take an image at all."""
+
+        from honey_vision.config import PRESETS
+        from honey_vision.runner import I2V_PRESET
+
+        self.assertEqual(PRESETS[I2V_PRESET].task, "i2v")
+
+    def test_the_image_to_video_foundation_is_registered(self):
+        from honey_vision.registry import REGISTRY
+
+        self.assertIn("wan-14b-i2v", REGISTRY)
+        self.assertTrue(REGISTRY["wan-14b-i2v"].supports_i2v)
 
 
 if __name__ == "__main__":

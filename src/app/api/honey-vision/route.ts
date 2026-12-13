@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { spawn } from "node:child_process";
-import { readFile, rm, stat } from "node:fs/promises";
+import { readFile, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export const runtime = "nodejs";
@@ -8,6 +8,9 @@ export const maxDuration = 900;
 
 const PROJECT_ROOT = process.cwd();
 const OUTPUT_DIR = path.join(PROJECT_ROOT, "honey_vision", "outputs");
+
+/** The largest starting frame that is accepted, as base64 characters. */
+const MAX_IMAGE_CHARS = 7_000_000;
 
 /**
  * Runs the HONEY Vision sampler and streams the resulting video back.
@@ -26,6 +29,7 @@ export async function POST(request: Request) {
     adapter?: string;
     quality?: string;
     negativePrompt?: string;
+    image?: string;
   };
 
   try {
@@ -46,12 +50,26 @@ export async function POST(request: Request) {
   const adapter = body.adapter?.trim() || undefined;
   const quality = String(body.quality || "standard");
   const negativePrompt = body.negativePrompt?.trim() || "";
+  const image = body.image?.trim() || "";
 
   const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const outputPath = path.join(OUTPUT_DIR, `vision_${stamp}.mp4`);
   const reportPath = path.join(OUTPUT_DIR, `vision_${stamp}.json`);
+  const imagePath = image ? path.join(OUTPUT_DIR, `vision_${stamp}_input.png`) : "";
 
   try {
+    if (image) {
+      const payload = stripDataUrl(image);
+      if (payload.length > MAX_IMAGE_CHARS) {
+        return NextResponse.json(
+          { error: "The image is too large. Use one under 5 MB." },
+          { status: 400 },
+        );
+      }
+      await mkdir(OUTPUT_DIR, { recursive: true });
+      await writeFile(imagePath, Buffer.from(payload, "base64"));
+    }
+
     await runSampler({
       prompt,
       outputPath,
@@ -63,9 +81,11 @@ export async function POST(request: Request) {
       adapter,
       quality,
       negativePrompt,
+      image: image ? imagePath : undefined,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Sampling failed.";
+    await rm(imagePath, { force: true }).catch(() => undefined);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 
@@ -81,6 +101,7 @@ export async function POST(request: Request) {
 
     await rm(outputPath, { force: true }).catch(() => undefined);
     await rm(reportPath, { force: true }).catch(() => undefined);
+    await rm(imagePath, { force: true }).catch(() => undefined);
 
     const headers: Record<string, string> = {
       "Content-Type": "video/mp4",
@@ -107,6 +128,11 @@ export async function POST(request: Request) {
   }
 }
 
+function stripDataUrl(value: string): string {
+  const comma = value.indexOf(",");
+  return comma === -1 ? value : value.slice(comma + 1);
+}
+
 function runSampler({
   prompt,
   outputPath,
@@ -118,6 +144,7 @@ function runSampler({
   adapter,
   quality,
   negativePrompt,
+  image,
 }: {
   prompt: string;
   outputPath: string;
@@ -129,6 +156,7 @@ function runSampler({
   adapter?: string;
   quality: string;
   negativePrompt: string;
+  image?: string;
 }): Promise<void> {
   return new Promise((resolve, reject) => {
     const args = [
@@ -157,6 +185,9 @@ function runSampler({
     }
     if (adapter) {
       args.push("--adapter", adapter);
+    }
+    if (image) {
+      args.push("--image", image);
     }
 
     const child = spawn("python3", args, {

@@ -46,7 +46,7 @@ QUALITY_PRESETS: dict[str, QualityPreset] = {
     "standard": QualityPreset(
         name="standard",
         label="Standard",
-        description="The default. Flicker suppression, a light sharpen and a gentle grade.",
+        description="The default. Flicker suppression, a sharpen and a gentle grade.",
         steps=30,
         guidance=5.0,
         plan=RefinePlan(

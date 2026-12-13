@@ -64,6 +64,41 @@ Image-to-video is registered separately as `wan-14b-i2v`, which uses the same
 pipeline family and the same LoRA recipe but needs ~90 GB of downloads and
 minutes per clip on a T4.
 
+## Image to video
+
+A clip can start from a still frame instead of from nothing. The frame is
+given to the sampler as the first image of the sequence, and the model
+continues it into motion — the strongest way to keep a subject looking like
+the subject.
+
+From the command line:
+
+```bash
+python3 -m honey_vision.runner sample \
+  --prompt "the wind moves the hair, a slow push in" \
+  --image path/to/portrait.png \
+  --output honey_vision/outputs/i2v.mp4
+```
+
+Over HTTP, the `image` field of a request carries either a path or a data
+URL:
+
+```bash
+curl -X POST http://127.0.0.1:8765/v1/videos \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt": "the wind moves the hair, a slow push in",
+       "image": "data:image/png;base64,iVBORw0KGgoAAA..."}'
+```
+
+The web studio has an upload button for the same thing.
+
+When a frame is given the request is served by the image-to-video
+foundation (`wan-14b-i2v`), because the text-to-video pipelines have no
+image input at all and would fail inside diffusers with a message that says
+nothing about the cause. Everything else about the request — the prompt
+expansion, the quality preset, the refinement pass, the seed — behaves
+exactly as it does for text-to-video.
+
 ## Install
 
 HONEY Vision needs a newer torch than HONEY Core's CPU build, so keep the two
@@ -198,7 +233,7 @@ The pass is chosen by the quality preset:
 | quality | steps | guidance | the second pass |
 |---|---|---|---|
 | `draft` | 16 | 4.0 | none |
-| `standard` | 30 | 5.0 | flicker, light sharpen, gentle grade |
+| `standard` | 30 | 5.0 | flicker, a sharpen, a gentle grade |
 | `cinematic` | 50 | 5.5 | the same plus a full grade and a two-times upscale |
 | `ultra` | 60 | 6.0 | the same plus grain and the heaviest sharpen |
 | `custom` | as sent | as sent | none |

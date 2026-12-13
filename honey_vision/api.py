@@ -66,6 +66,8 @@ class VideoRequest:
     quality: str = "standard"
     #: Set to false to send the prompt exactly as written.
     enhance_prompt: bool = True
+    #: A still frame to animate, as a path or a data URL.
+    image: str | None = None
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -212,6 +214,7 @@ def run(
     from .prompt import default_negative_prompt, enhance_prompt
     from .quality import get_quality
     from .refine import refine_clip
+    from .runner import I2V_PRESET, load_image
 
     sent = provided or set()
     quality = get_quality(request.quality)
@@ -219,6 +222,9 @@ def run(
     output_dir = Path("honey_vision/outputs/api")
     try:
         config = get_config(request.preset)
+        image = load_image(request.image) if request.image else None
+        if image is not None and config.task != "i2v":
+            config = get_config(I2V_PRESET)
         config.height = request.height
         config.width = request.width
         config.num_frames = request.num_frames
@@ -246,6 +252,7 @@ def run(
             effective_prompt,
             build_pipe=lambda cfg: build_pipeline(cfg, device=device),
             negative_prompt=negative_prompt,
+            image=image,
             seed=request.seed,
             device=device,
         )
@@ -278,73 +285,6 @@ def run(
             prompt=request.prompt,
             effective_prompt=effective_prompt,
             quality=quality.name,
-            model=config.repo_id,
-            adapter=request.adapter or "",
-            measurements=measurements,
-        )
-    except Exception as error:  # noqa: BLE001 - the contract reports failures
-        return VideoResponse(
-            request_id=request_id,
-            status="failed",
-            prompt=(request.prompt or "")[:200],
-            error=str(error),
-        )
-
-    from .config import get_config
-    from .pipeline import (
-        build_pipeline,
-        generate_with_recovery,
-        load_lora_adapter,
-        save_result,
-    )
-
-    output_dir = Path("honey_vision/outputs/api")
-    try:
-        config = get_config(request.preset)
-        config.height = request.height
-        config.width = request.width
-        config.num_frames = request.num_frames
-        config.fps = request.fps
-        config.num_inference_steps = request.steps
-        config.guidance_scale = request.guidance
-        config.seed = request.seed
-
-        pipe = build_pipeline(config, device=device)
-        if request.adapter:
-            load_lora_adapter(pipe, request.adapter)
-
-        frames, report = generate_with_recovery(
-            pipe,
-            config,
-            request.prompt,
-            build_pipe=lambda cfg: build_pipeline(cfg, device=device),
-            negative_prompt=request.negative_prompt,
-            seed=request.seed,
-            device=device,
-        )
-
-        written, report_path = save_result(
-            output_dir / f"{request_id}.mp4",
-            frames,
-            report,
-            fps=request.fps,
-            report_path=output_dir / f"{request_id}.json",
-        )
-
-        measurements = report.as_dict()
-        if request.measure:
-            from .evaluate import clip_score, ClipScorer
-
-            scorer = ClipScorer(device=device)
-            measurements["clip_score"] = clip_score(scorer, frames, request.prompt)
-
-        return VideoResponse(
-            request_id=request_id,
-            status="completed",
-            video_path=str(written),
-            video_bytes=written.stat().st_size,
-            seed=request.seed,
-            prompt=request.prompt,
             model=config.repo_id,
             adapter=request.adapter or "",
             measurements=measurements,

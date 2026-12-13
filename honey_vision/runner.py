@@ -23,9 +23,37 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 #: the Drive or Kaggle cache; on a workstation it is a download directory.
 MODEL_DIR_ENV = "HONEY_VISION_MODEL_DIR"
 
+#: The foundation used when a still frame is given as the starting point.
+I2V_PRESET = "wan-14b-i2v"
+
 
 def local_model_dir() -> str:
     return os.environ.get(MODEL_DIR_ENV, "").strip()
+
+
+def load_image(source: str):
+    """Read a still frame and hand it to the pipeline.
+
+    `source` is a path to an image file or a data URL. A data URL is what a
+    browser can send without touching the filesystem, so it is accepted
+    directly.
+
+    The image is handed over as it is. The image-to-video pipeline resizes
+    its input to the nearest supported size itself, and doing it here would
+    only crop the picture a second time.
+    """
+
+    import base64
+    import io
+
+    from PIL import Image
+
+    if source.startswith("data:"):
+        _, _, payload = source.partition(",")
+        raw = base64.b64decode(payload)
+        return Image.open(io.BytesIO(raw)).convert("RGB")
+
+    return Image.open(source).convert("RGB")
 
 
 def status() -> dict:
@@ -76,8 +104,13 @@ def sample(
     negative_prompt: str = "",
     enhance: bool = True,
     upscale: int | None = None,
+    image: str | None = None,
 ) -> dict:
-    """Generate one clip with the foundation model."""
+    """Generate one clip with the foundation model.
+
+    `image` is the path to a still frame. When it is given the clip is
+    generated from that image instead of from the prompt alone.
+    """
 
     from dataclasses import replace
 
@@ -90,6 +123,13 @@ def sample(
     config = get_config(preset)
     if local_model_dir():
         config.local_dir = local_model_dir()
+    if image and config.task != "i2v":
+        # The text-to-video pipelines have no image input at all; asking them
+        # for one fails inside diffusers with a message that says nothing about
+        # the cause. The image-to-video foundation is used instead.
+        config = get_config(I2V_PRESET)
+        if local_model_dir():
+            config.local_dir = local_model_dir()
     if steps is not None:
         config.num_inference_steps = steps
     else:
@@ -118,6 +158,7 @@ def sample(
         config,
         effective_prompt,
         negative_prompt=negative,
+        image=load_image(image) if image else None,
         seed=seed,
         device=device,
     )
@@ -180,6 +221,11 @@ def main() -> None:
     )
     sample_parser.add_argument(
         "--report", default="", help="also write the run report as JSON to this path"
+    )
+    sample_parser.add_argument(
+        "--image",
+        default=None,
+        help="path to a still frame to animate instead of generating from the prompt alone",
     )
 
     models_parser = subparsers.add_parser("models", help="list the supported foundations")
@@ -244,6 +290,7 @@ def main() -> None:
         negative_prompt=args.negative_prompt,
         enhance=not args.no_enhance,
         upscale=args.upscale,
+        image=args.image,
     )
     if args.report:
         report_path = Path(args.report)

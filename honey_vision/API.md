@@ -46,13 +46,14 @@ and a queue would add state without adding value.
 | `measure` | bool | `true` | compute the CLIP score of the result |
 | `quality` | string | `standard` | `draft`, `standard`, `cinematic`, `ultra` or `custom` |
 | `enhance_prompt` | bool | `true` | expand the prompt with camera, light and texture clauses |
+| `image` | string | `null` | a still frame to animate, as a path or a data URL |
 
 `quality` sets the sampling effort and the second pass over the frames:
 
 | quality | steps | guidance | what happens to the frames |
 |---|---|---|---|
 | `draft` | 16 | 4.0 | nothing, the raw sampler output |
-| `standard` | 30 | 5.0 | flicker suppression, a light sharpen, a gentle grade |
+| `standard` | 30 | 5.0 | flicker suppression, a sharpen, a gentle grade |
 | `cinematic` | 50 | 5.5 | the same plus a fuller grade and a two-times upscale |
 | `ultra` | 60 | 6.0 | the same plus film grain and the heaviest sharpen |
 | `custom` | as sent | as sent | nothing, the raw sampler output |
@@ -63,6 +64,13 @@ camera operator would have chosen; the expanded text is returned as
 `effective_prompt` so a caller can see exactly what the model was asked for.
 The negative prompt is always combined with the defaults that keep blur,
 artefacts and watermarks out of the clip.
+
+`image` starts the clip from a still frame instead of from nothing. A data
+URL (`data:image/png;base64,...`) or a path to an image file are both
+accepted. When one is given, the request is served by the image-to-video
+foundation (Wan2.1-I2V-14B) because the text-to-video pipelines have no
+image input at all; the rest of the request — the prompt, the quality, the
+seed — works exactly as it does for text-to-video.
 
 ```bash
 curl -X POST http://127.0.0.1:8765/v1/videos \

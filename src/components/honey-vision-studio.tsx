@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Download, Film, Loader2, Play, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Download, Film, ImagePlus, Loader2, Play, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -46,7 +46,7 @@ const FALLBACK_QUALITIES: QualityPreset[] = [
   {
     name: "standard",
     label: "Standard",
-    description: "The default. Flicker suppression, a light sharpen and a gentle grade.",
+    description: "The default. Flicker suppression, a sharpen and a gentle grade.",
     steps: 30,
     guidance: 5,
     upscale: 1,
@@ -73,6 +73,8 @@ export function HoneyVisionStudio() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [model, setModel] = useState<VisionState | null>(null);
   const [usedPrompt, setUsedPrompt] = useState<string | null>(null);
+  const [sourceImage, setSourceImage] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -102,6 +104,18 @@ export function HoneyVisionStudio() {
     };
   }, [videoUrl]);
 
+  const pickImage = useCallback((file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("That file is not an image.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setSourceImage(String(reader.result));
+    reader.onerror = () => toast.error("The image could not be read.");
+    reader.readAsDataURL(file);
+  }, []);
+
   const generate = useCallback(async () => {
     if (prompt.trim().length === 0) {
       setError("Write a prompt first.");
@@ -123,6 +137,7 @@ export function HoneyVisionStudio() {
           steps,
           guidance,
           seed,
+          image: sourceImage ?? "",
         }),
       });
 
@@ -145,7 +160,7 @@ export function HoneyVisionStudio() {
       setStatus("error");
       toast.error(message);
     }
-  }, [prompt, negativePrompt, quality, steps, guidance, seed, videoUrl]);
+  }, [prompt, negativePrompt, quality, steps, guidance, seed, sourceImage, videoUrl]);
 
   const isLoading = status === "loading";
   const unavailable = model !== null && !model.ready;
@@ -165,6 +180,17 @@ export function HoneyVisionStudio() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {sourceImage && !videoUrl && (
+            <div className="mb-4 overflow-hidden rounded-lg border">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={sourceImage}
+                alt="The frame the clip will start from"
+                className="max-h-48 w-full object-contain"
+              />
+            </div>
+          )}
+
           <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border bg-muted/40">
             {videoUrl ? (
               <video
@@ -255,6 +281,58 @@ export function HoneyVisionStudio() {
               rows={5}
               className="resize-none text-base"
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="vision-image">Start from an image</Label>
+            {sourceImage ? (
+              <div className="relative overflow-hidden rounded-lg border">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={sourceImage}
+                  alt="The frame the clip will start from"
+                  className="max-h-40 w-full object-contain"
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon"
+                  className="absolute right-2 top-2"
+                  onClick={() => {
+                    setSourceImage(null);
+                    if (fileInput.current) fileInput.current.value = "";
+                  }}
+                  disabled={isLoading}
+                  aria-label="Remove the image"
+                >
+                  <X className="size-4" />
+                </Button>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={() => fileInput.current?.click()}
+                disabled={isLoading}
+              >
+                <ImagePlus className="size-4" />
+                Upload a frame
+              </Button>
+            )}
+            <input
+              ref={fileInput}
+              id="vision-image"
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(event) => pickImage(event.target.files?.[0])}
+            />
+            <p className="text-xs text-muted-foreground">
+              Optional. With an image the clip starts from that frame and
+              animates it, which is the strongest way to keep a subject
+              looking like the subject.
+            </p>
           </div>
 
           <div className="space-y-2">
@@ -369,7 +447,7 @@ export function HoneyVisionStudio() {
             ) : (
               <>
                 <Play className="size-4" />
-                Generate video
+                {sourceImage ? "Animate the image" : "Generate video"}
               </>
             )}
           </Button>
