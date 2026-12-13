@@ -17,6 +17,7 @@ from pathlib import Path
 import torch
 from torch.utils.data import DataLoader
 
+from .caption_binding import binding_accuracy, caption_binding_loss
 from .config import get_config
 from .data.dataset import SyntheticVideoDataset, VideoClipDataset
 from .diffusion.schedule import GaussianDiffusion
@@ -199,6 +200,24 @@ def main() -> None:
         action="store_true",
         help="recompute the CLIP text standardisation statistics",
     )
+    parser.add_argument(
+        "--caption-binding-weight",
+        type=float,
+        default=None,
+        help="weight of the caption-ranking loss that makes the prompt matter",
+    )
+    parser.add_argument(
+        "--caption-binding-margin",
+        type=float,
+        default=None,
+        help="how far the correct caption must beat a wrong one",
+    )
+    parser.add_argument(
+        "--caption-binding-every",
+        type=int,
+        default=None,
+        help="apply the caption-ranking loss every N steps",
+    )
     args = parser.parse_args()
 
     cfg = get_config(args.preset)
@@ -224,6 +243,12 @@ def main() -> None:
         cfg.train.text_lr_multiplier = args.text_lr_multiplier
     if args.text_drop_rate is not None:
         cfg.diffusion.text_drop_rate = args.text_drop_rate
+    if args.caption_binding_weight is not None:
+        cfg.train.caption_binding_weight = args.caption_binding_weight
+    if args.caption_binding_margin is not None:
+        cfg.train.caption_binding_margin = args.caption_binding_margin
+    if args.caption_binding_every is not None:
+        cfg.train.caption_binding_every = args.caption_binding_every
 
     seed_everything(cfg.train.seed)
     device = pick_device(args.device if args.device != "auto" else cfg.train.device)
@@ -317,6 +342,10 @@ def main() -> None:
     step = start_step
     timer = Timer()
     running: dict[str, float] = {}
+    binding_sum = 0.0
+    binding_count = 0
+    binding_acc_sum = 0.0
+    binding_acc_count = 0
     accum = max(1, cfg.train.grad_accum)
     done = False
     while not done:
@@ -353,6 +382,11 @@ def main() -> None:
             # Classifier-free guidance: replace some text embeddings with the
             # embedding of the empty prompt, so the model learns an
             # unconditional branch it can be guided against.
+            # Kept before the dropout: the binding term needs to know which
+            # caption belongs to which clip, and a dropped clip has no caption
+            # of its own any more.
+            binding_context = context
+
             if cfg.diffusion.text_drop_rate > 0:
                 drop = (
                     torch.rand(context.shape[0], device=device)
@@ -370,6 +404,30 @@ def main() -> None:
             with autocast(device, cfg.train.mixed_precision):
                 model_out = unet(x_t, t, context)
                 loss = torch.nn.functional.mse_loss(model_out, noise) / accum
+
+                # The caption-ranking term. It asks the model to prefer the
+                # caption that belongs to the clip over one that does not,
+                # on the very same noisy latent, which is the question the
+                # retrieval measurement asks at evaluation time.
+                binding_value = 0.0
+                apply_binding = (
+                    cfg.train.caption_binding_weight > 0
+                    and cfg.train.caption_binding_every > 0
+                    and step % cfg.train.caption_binding_every == 0
+                )
+                if apply_binding:
+                    binding = caption_binding_loss(
+                        unet,
+                        x_t,
+                        t,
+                        binding_context,
+                        noise,
+                        margin=cfg.train.caption_binding_margin,
+                    )
+                    loss = loss + (
+                        cfg.train.caption_binding_weight * binding / accum
+                    )
+                    binding_value = float(binding.detach())
 
             scaler.scale(loss).backward()
             if (step + 1) % accum == 0:
@@ -401,14 +459,38 @@ def main() -> None:
             running["loss"] = running.get("loss", 0.0) + loss_value
             running["mse"] = running.get("mse", 0.0) + loss_value
 
+            if binding_value:
+                binding_sum += binding_value
+                binding_count += 1
+
+            # The accuracy is the training-time version of the retrieval
+            # measurement: the share of clips whose own caption explains the
+            # noise better than another clip's caption.
+            if cfg.train.caption_binding_weight > 0 and step % cfg.train.log_every == 0:
+                binding_acc = binding_accuracy(
+                    unet, x_t, t, binding_context, noise
+                )
+                binding_acc_sum += binding_acc
+                binding_acc_count += 1
+
             if step % cfg.train.log_every == 0:
                 avg = {k: v / cfg.train.log_every for k, v in running.items()}
                 running = {}
                 elapsed = timer.elapsed
+                extra = ""
+                if binding_count:
+                    extra = (
+                        f" binding={binding_sum / binding_count:.4f}"
+                        f" ({binding_count} applied)"
+                    )
+                if binding_acc_count:
+                    extra += (
+                        f" binding_acc={binding_acc_sum / binding_acc_count:.2f}"
+                    )
                 print(
                     f"[honey] step {step}/{cfg.train.max_steps} "
                     f"{format_metrics(avg)} lr={lr:.2e} "
-                    f"{elapsed:.0f}s ({step/max(elapsed,1e-6):.2f} it/s)",
+                    f"{elapsed:.0f}s ({step/max(elapsed,1e-6):.2f} it/s){extra}",
                     flush=True,
                 )
                 write_jsonl(log_path, {"step": step, **avg, "lr": lr, "elapsed": elapsed})

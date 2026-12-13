@@ -117,6 +117,14 @@ class TrainConfig:
     perceptual_kind: str = "none"
     #: How much weight the perceptual loss carries against the pixel loss.
     perceptual_weight: float = 0.0
+    #: How much the caption-ranking loss carries against the diffusion loss.
+    #: Zero turns it off. The term costs a second forward and backward
+    #: pass, so it is applied to a fraction of the steps.
+    caption_binding_weight: float = 0.0
+    #: The margin the correct caption must beat the wrong one by.
+    caption_binding_margin: float = 0.0
+    #: Apply the caption-ranking loss on one step in this many.
+    caption_binding_every: int = 4
 
 
 @dataclass
