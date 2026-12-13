@@ -133,7 +133,7 @@ def remote_status() -> dict:
     not a reason to pretend it is there.
     """
 
-    from .space_generate import DEFAULT_SPACE
+    from .space_generate import DEFAULT_SPACE, SPACES
 
     result: dict[str, object] = {
         "available": False,
@@ -158,16 +158,44 @@ def remote_status() -> dict:
         result["available"] = True
 
         quota = quota_state(DEFAULT_SPACE)
+        # "stale" means the failure we recorded is old enough that we no
+        # longer trust it -- not that the quota came back. Only a recorded
+        # success says that.
         result["quota"] = (
             "spent"
             if quota["exhausted"]
-            else "restored" if quota["known"] else "unknown"
+            else "stale"
+            if quota.get("stale")
+            else "restored"
+            if quota.get("restored")
+            else "unknown"
         )
         if quota["exhausted"]:
             result["error"] = (
                 quota["message"]
                 or "The shared free GPU quota for this machine is spent."
             )
+
+        # The quota is drawn down per Space as well as per machine, so a
+        # quota that is spent on one Space is often still there on another.
+        # The studio shows which ones are worth trying.
+        result["spaces"] = [
+            {
+                "spaceId": entry["space_id"],
+                "note": entry["note"],
+                "requiresImage": entry["requires_image"],
+                "quota": (
+                    "spent"
+                    if quota_state(entry["space_id"])["exhausted"]
+                    else "stale"
+                    if quota_state(entry["space_id"]).get("stale")
+                    else "restored"
+                    if quota_state(entry["space_id"]).get("restored")
+                    else "unknown"
+                ),
+            }
+            for entry in SPACES
+        ]
     except Exception as error:
         result["error"] = str(error)[:400]
 

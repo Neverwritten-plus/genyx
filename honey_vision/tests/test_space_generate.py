@@ -301,5 +301,72 @@ class TestGenerateClip(unittest.TestCase):
                 )
 
 
+class TestSpaceFallback(unittest.TestCase):
+    """The list of Spaces is walked until one of them answers."""
+
+    def test_a_space_that_needs_a_frame_is_skipped_without_one(self):
+        without = space_generate.available_spaces()
+        with_image = space_generate.available_spaces("frame.png")
+
+        self.assertLess(len(without), len(with_image))
+        self.assertTrue(
+            all(
+                entry["space_id"] != "prashant-AI-ML/Wan-2.2-pro-Superb"
+                for entry in without
+            )
+        )
+
+    def test_a_space_with_a_spent_quota_is_skipped(self):
+        with mock.patch(
+            "honey_vision.quota.quota_state",
+            return_value={"known": True, "exhausted": True, "message": "spent"},
+        ):
+            self.assertEqual(space_generate.available_spaces(), [])
+
+    def test_a_failing_space_is_recorded_and_the_next_is_tried(self):
+        calls = []
+
+        def fake_generate(**kwargs):
+            calls.append(kwargs["space_id"])
+            if len(calls) == 1:
+                raise RuntimeError("the quota for this Space is spent")
+            return {"space": "second.hf.space", "space_id": kwargs["space_id"]}
+
+        with mock.patch.object(
+            space_generate, "generate_clip", side_effect=fake_generate
+        ):
+            report = space_generate.generate_clip_any(
+                prompt="a wave", output="/tmp/o.mp4", start_image="frame.png"
+            )
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(report["space_id"], calls[1])
+        self.assertEqual(report["spaces_tried"], 2)
+        self.assertFalse(report["space_attempts"][0]["ok"])
+
+    def test_every_space_failing_is_reported_as_such(self):
+        with mock.patch.object(
+            space_generate,
+            "generate_clip",
+            side_effect=RuntimeError("the quota for this Space is spent"),
+        ):
+            with self.assertRaises(RuntimeError) as caught:
+                space_generate.generate_clip_any(
+                    prompt="a wave", output="/tmp/o.mp4", start_image="frame.png"
+                )
+
+        self.assertIn("Every free GPU Space failed", str(caught.exception))
+
+    def test_no_usable_space_says_what_to_do(self):
+        with mock.patch(
+            "honey_vision.quota.quota_state",
+            return_value={"known": True, "exhausted": True, "message": "spent"},
+        ):
+            with self.assertRaises(RuntimeError) as caught:
+                space_generate.generate_clip_any(prompt="a wave", output="/tmp/o.mp4")
+
+        self.assertIn("token", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

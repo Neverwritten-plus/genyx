@@ -32,6 +32,28 @@ DEFAULT_SPACE = "upsampler/wan-2-2-5b-video"
 #: The endpoint used when the caller does not name one.
 DEFAULT_API = "generate_video"
 
+#: The Spaces tried, in order, when the caller does not name one.
+#:
+#: The shared ZeroGPU quota is drawn down per machine and per Space, so a
+#: quota that is spent on one Space is often still available on another.
+#: The list is walked until one of them answers. `requires_image` marks the
+#: Spaces whose video endpoint will only run from a starting frame; those
+#: are skipped when the caller did not supply one.
+SPACES: tuple[dict, ...] = (
+    {
+        "space_id": "upsampler/wan-2-2-5b-video",
+        "api_name": "generate_video",
+        "requires_image": False,
+        "note": "Wan 2.2 5B, text to video",
+    },
+    {
+        "space_id": "prashant-AI-ML/Wan-2.2-pro-Superb",
+        "api_name": "generate_video",
+        "requires_image": True,
+        "note": "Wan 2.2 Pro, image to video",
+    },
+)
+
 #: The environment variable a token is passed in through.
 TOKEN_ENV = "HONEY_RUN_TOKEN"
 
@@ -244,6 +266,88 @@ def generate_clip(
     }
 
 
+def available_spaces(start_image: str | Path | None = None) -> list[dict]:
+    """The Spaces worth trying, best first, with the spent ones left out.
+
+    A Space whose quota was spent recently is skipped: trying it again
+    would fail the same way and would spend the time of the caller. The
+    list is still returned, because a quota that is spent is a fact about
+    the last quarter of an hour, not a permanent property.
+    """
+
+    usable = []
+    for entry in SPACES:
+        if entry["requires_image"] and not start_image:
+            continue
+        state = quota.quota_state(entry["space_id"])
+        if state.get("exhausted"):
+            continue
+        usable.append(entry)
+    return usable
+
+
+def generate_clip_any(
+    prompt: str,
+    output: str | Path,
+    start_image: str | Path | None = None,
+    **kwargs,
+) -> dict:
+    """Generate a clip on the first Space that will answer.
+
+    Each Space is tried in turn. A Space that has run out of quota is
+    remembered and the next one is tried; a Space that fails for any
+    other reason is tried as well, because a broken Space should not
+    stop a run that another Space could serve. The report says which
+    Space produced the clip and what happened to the others.
+    """
+
+    attempts: list[dict] = []
+    candidates = available_spaces(start_image)
+    # Each Space publishes its own endpoint name, so a caller who left the
+    # API at the default gets the endpoint each Space actually has.
+    requested_api = kwargs.pop("api_name", DEFAULT_API)
+
+    if not candidates:
+        raise RuntimeError(
+            "No free GPU Space is available: every candidate's shared quota "
+            "is spent, or every candidate needs a starting frame and none was "
+            "given. Add a Hugging Face token to raise the quota."
+        )
+
+    last_error: Exception | None = None
+
+    for entry in candidates:
+        try:
+            report = generate_clip(
+                prompt=prompt,
+                output=output,
+                space_id=entry["space_id"],
+                api_name=(
+                entry["api_name"]
+                if requested_api == DEFAULT_API
+                else requested_api
+            ),
+                start_image=start_image,
+                **kwargs,
+            )
+        except Exception as error:
+            message = str(error)[:300]
+            attempts.append({"space_id": entry["space_id"], "ok": False, "error": message})
+            last_error = error
+            continue
+
+        attempts.append({"space_id": entry["space_id"], "ok": True})
+        report["space_attempts"] = attempts
+        report["spaces_tried"] = len(attempts)
+        return report
+
+    raise RuntimeError(
+        "Every free GPU Space failed. "
+        + "; ".join(f"{a['space_id']}: {a.get('error', 'failed')}" for a in attempts)
+        + (f" (last error: {last_error})" if last_error else "")
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate one clip on a free GPU Space"
@@ -268,23 +372,29 @@ def main() -> None:
     # because a command line is visible to every process on the machine.
     token = os.environ.get(TOKEN_ENV, "").strip()
 
+    common = dict(
+        prompt=args.prompt,
+        output=args.output,
+        api_name=args.api,
+        seed=args.seed,
+        steps=args.steps,
+        height=args.height,
+        width=args.width,
+        frames=args.frames,
+        guidance=args.guidance,
+        negative_prompt=args.negative_prompt,
+        start_image=args.start_image,
+        token=token,
+        quality=args.quality,
+    )
+
     try:
-        report = generate_clip(
-            prompt=args.prompt,
-            output=args.output,
-            space_id=args.space,
-            api_name=args.api,
-            seed=args.seed,
-            steps=args.steps,
-            height=args.height,
-            width=args.width,
-            frames=args.frames,
-            guidance=args.guidance,
-            negative_prompt=args.negative_prompt,
-            start_image=args.start_image,
-            token=token,
-            quality=args.quality,
-        )
+        if args.space:
+            # A named Space is used exactly as asked, failures included.
+            report = generate_clip(space_id=args.space, **common)
+        else:
+            # No Space named: the list is walked until one answers.
+            report = generate_clip_any(**common)
     except Exception as error:
         # The reason a run failed is the only useful thing about it, so it is
         # printed on its own rather than buried in a traceback.

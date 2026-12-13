@@ -112,12 +112,17 @@ def quota_state(space_id: str) -> dict:
         return {"known": False, "exhausted": False, "message": ""}
 
     age = time.time() - float(entry.get("at", 0))
-    exhausted = bool(entry.get("exhausted")) and age < TTL_SECONDS
+    was_exhausted = bool(entry.get("exhausted"))
+    exhausted = was_exhausted and age < TTL_SECONDS
 
     return {
         "known": True,
         "exhausted": exhausted,
-        "stale": not exhausted,
+        # A recorded failure that is too old to trust is stale: nothing has
+        # proved that the quota came back, and nothing says it is spent.
+        "stale": was_exhausted and not exhausted,
+        # A recorded success is the only evidence that the quota came back.
+        "restored": not was_exhausted,
         "age_seconds": round(age),
         "message": str(entry.get("message", ""))[:400],
     }
