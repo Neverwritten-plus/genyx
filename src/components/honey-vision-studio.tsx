@@ -170,7 +170,9 @@ export function HoneyVisionStudio() {
           steps,
           guidance,
           seed,
-          image: sourceImage ?? "",
+          // HONEY Core is conditioned on the prompt alone, so a frame is not
+          // sent to it: it has no way to take one.
+          image: backend === "core" ? "" : (sourceImage ?? ""),
           token: backend === "remote" ? token : "",
           ...(backend === "core" ? { frames: 24, fps: 12, scale: 4 } : {}),
         }),

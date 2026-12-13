@@ -1,33 +1,49 @@
 # HONEY Core checkpoints
 
 The checkpoints are gitignored — they are large and they are reproducible from
-the training scripts. This file records what exists, where it came from, and
-what to do if one is lost.
+the training scripts. This file records where the trainers write them, where
+the web app looks for them, and what to do if one is lost.
 
-| file | stage | step | status |
-|---|---|---|---|
-| `honey/checkpoints/preserved/vae_core_step800.pt` | VAE | 800 | good — the decoder the web app serves |
-| `honey/checkpoints/preserved/diffusion_core_step3500.pt` | diffusion U-Net | 3500 | good — the text-conditioned model |
-| `honey/checkpoints/vae_last.pt` | VAE | 800 | copy of the preserved decoder |
-| `honey/checkpoints/cpu_base/diffusion_last.pt` | diffusion U-Net | 3500 | copy of the preserved U-Net |
-| `honey/checkpoints/vae_q/vae_train.jsonl` | VAE | 3000 | training curve of a later run whose weights were lost |
+## Where the trainers write
 
-## What was lost, and why
+Both trainers write into a single flat directory, `honey/checkpoints/`, and
+both name their output after the stage:
 
-A longer VAE run reached step 3000 with a reconstruction MAE of 21.9 (against
-36.6 for the preserved decoder) and then **the disk filled up**. The
-checkpoint write failed half way through and left a zero-byte file, which
-destroyed the step-2500 checkpoint that was there before.
+| file | stage | written by |
+|---|---|---|
+| `honey/checkpoints/vae_last.pt` | VAE autoencoder | `honey.train_vae` |
+| `honey/checkpoints/diffusion_last.pt` | diffusion U-Net | `honey.train_diffusion` |
+| `honey/checkpoints/vae_train.jsonl` | VAE training curve | `honey.train_vae` |
+| `honey/checkpoints/diffusion_train.jsonl` | diffusion training curve | `honey.train_diffusion` |
 
-Two things were changed because of it:
+The curve files are one JSON object per logged step. They hold the step, the
+loss and the elapsed seconds, and `honey.runner.training_progress()` reads the
+last line of each to report how far a run has got. A curve file touched within
+the last two minutes means the stage is still running.
 
-1. **Checkpoints are written atomically.** `save_checkpoint` writes to a
-   temporary file in the same directory and renames it into place, so an
-   interrupted or failing write can never replace a good checkpoint with a
-   truncated one.
-2. **There is a disk guard.** Before writing, the trainer checks the free
-   space and refuses to write rather than filling the disk, and it says how
-   much room is left.
+## Where the web app looks
+
+`honey.runner` resolves the paths when it is asked for them, not when the
+module is imported, because the root of the repository is not known until then
+in some setups:
+
+- the autoencoder is `honey/checkpoints/vae_last.pt`;
+- the U-Net is looked for in `honey/checkpoints/cpu_base/diffusion_last.pt`
+  first and `honey/checkpoints/diffusion_last.pt` second, and the second is
+  the one the trainers write.
+
+`honey.runner.status()` reports which files it resolved, so the studio can say
+what it found instead of guessing.
+
+## Writing a checkpoint
+
+Checkpoints are written atomically: `save_checkpoint` writes to a temporary
+file in the same directory and renames it into place, so an interrupted or
+failing write can never replace a good checkpoint with a truncated one.
+
+There is also a disk guard. Before writing, the trainer checks the free space
+and refuses to write rather than filling the disk, and it says how much room
+is left.
 
 ## Keeping the machine healthy
 
@@ -37,18 +53,29 @@ accept a wall-clock budget:
 
 ```bash
 python3 -m honey.train_vae --preset cpu_base --steps 8000 --max-seconds 3600
+python3 -m honey.train_diffusion --preset cpu_base --max-seconds 3600 \
+    --vae honey/checkpoints/vae_last.pt
 ```
 
 The run stops cleanly at the budget, saving a checkpoint on the way out.
 `--max-seconds 0` means no limit.
 
+The stages cannot overlap: the diffusion model is trained on the latents the
+autoencoder produces, so it has to wait for the autoencoder that will produce
+them. Run the autoencoder first, then the diffusion model.
+
 ## Restoring
 
+If a checkpoint is lost, retrain the stage rather than hunting for a copy:
+
 ```bash
-cp honey/checkpoints/preserved/vae_core_step800.pt honey/checkpoints/vae_last.pt
-cp honey/checkpoints/preserved/diffusion_core_step3500.pt honey/checkpoints/cpu_base/diffusion_last.pt
+python3 -m honey.train_vae --preset cpu_base --steps 3000 \
+    --config /tmp/honey_vae.json --max-seconds 5400
+python3 -m honey.train_diffusion --preset cpu_base --steps 4000 \
+    --config /tmp/honey_diff.json --vae honey/checkpoints/vae_last.pt \
+    --max-seconds 7000
 ```
 
-The web app reads `honey/checkpoints/vae_last.pt` and
-`honey/checkpoints/cpu_base/diffusion_last.pt`; `honey.runner` reports which
-files it resolved.
+`honey/CHECKPOINTS.md` used to list a `preserved/` directory of older
+checkpoints. Those files are gone from the disk and from the history, so the
+document no longer refers to them.
