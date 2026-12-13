@@ -216,6 +216,35 @@ apart from device placement and mixed precision.
 `--resolution`, `--frames`, `--batch-size`, `--lr` and `--steps` override the
 preset, so one preset can cover a range of hardware.
 
+### Making the caption matter
+
+The diffusion loss asks the model to predict the noise in a noisy clip. That
+is the right loss for a video model and a weak one for a *text* model: the
+cheapest way to reduce it is to ignore the caption entirely and learn the
+average clip, and on a small corpus that is exactly what happens. The
+measurement shows it — the caption-retrieval accuracy sits at chance while the
+loss falls.
+
+There is a second term for that. For each batch, the model is run twice on the
+*same* noisy latent with the *same* noise: once with the caption that belongs
+to the clip and once with a caption belonging to a different clip. The term
+rewards the model for making the correct caption the better explanation of the
+noise, and it needs no labels beyond the pairing the dataset already has.
+
+```bash
+python3 -m honey.train_diffusion --preset cpu_base --vae honey/checkpoints/vae_last.pt \
+    --caption-binding-weight 1.0 --caption-binding-margin 0.0 --caption-binding-every 2
+```
+
+It is the training-time counterpart of the retrieval measurement, so the two
+can be compared directly: if the retrieval accuracy does not move, the term is
+not doing what it claims. The trainer logs both the term and the
+training-time binding accuracy, so the run can be judged while it is still
+going.
+
+The term costs a second forward and backward pass, so it is applied to every
+`--caption-binding-every` steps rather than to all of them.
+
 ## Evaluating
 
 ```bash
