@@ -24,6 +24,8 @@ export async function POST(request: Request) {
     seed?: number;
     preset?: string;
     adapter?: string;
+    quality?: string;
+    negativePrompt?: string;
   };
 
   try {
@@ -42,6 +44,8 @@ export async function POST(request: Request) {
   const seed = Number.isFinite(Number(body.seed)) ? Number(body.seed) : 0;
   const preset = String(body.preset || "wan-1.3b-t2v");
   const adapter = body.adapter?.trim() || undefined;
+  const quality = String(body.quality || "standard");
+  const negativePrompt = body.negativePrompt?.trim() || "";
 
   const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const outputPath = path.join(OUTPUT_DIR, `vision_${stamp}.mp4`);
@@ -57,6 +61,8 @@ export async function POST(request: Request) {
       seed,
       preset,
       adapter,
+      quality,
+      negativePrompt,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Sampling failed.";
@@ -69,18 +75,30 @@ export async function POST(request: Request) {
       stat(outputPath),
     ]);
 
+    const report = await readFile(reportPath, "utf8")
+      .then((text) => JSON.parse(text) as Record<string, unknown>)
+      .catch(() => ({}) as Record<string, unknown>);
+
     await rm(outputPath, { force: true }).catch(() => undefined);
     await rm(reportPath, { force: true }).catch(() => undefined);
 
-    return new Response(new Uint8Array(buffer), {
-      status: 200,
-      headers: {
-        "Content-Type": "video/mp4",
-        "Content-Length": String(info.size),
-        "Cache-Control": "no-store",
-        "X-Honey-Bytes": String(info.size),
-      },
-    });
+    const headers: Record<string, string> = {
+      "Content-Type": "video/mp4",
+      "Content-Length": String(info.size),
+      "Cache-Control": "no-store",
+      "X-Honey-Bytes": String(info.size),
+      "X-Honey-Quality": String(report.quality ?? quality),
+    };
+    const effectivePrompt = report.effectivePrompt;
+    if (typeof effectivePrompt === "string") {
+      headers["X-Honey-Prompt"] = effectivePrompt;
+    }
+    const seconds = report.seconds;
+    if (typeof seconds === "number") {
+      headers["X-Honey-Seconds"] = seconds.toFixed(1);
+    }
+
+    return new Response(new Uint8Array(buffer), { status: 200, headers });
   } catch {
     return NextResponse.json(
       { error: "The sampler did not produce a readable video file." },
@@ -98,6 +116,8 @@ function runSampler({
   seed,
   preset,
   adapter,
+  quality,
+  negativePrompt,
 }: {
   prompt: string;
   outputPath: string;
@@ -107,6 +127,8 @@ function runSampler({
   seed: number;
   preset: string;
   adapter?: string;
+  quality: string;
+  negativePrompt: string;
 }): Promise<void> {
   return new Promise((resolve, reject) => {
     const args = [
@@ -127,7 +149,12 @@ function runSampler({
       String(guidance),
       "--seed",
       String(seed),
+      "--quality",
+      quality,
     ];
+    if (negativePrompt) {
+      args.push("--negative-prompt", negativePrompt);
+    }
     if (adapter) {
       args.push("--adapter", adapter);
     }

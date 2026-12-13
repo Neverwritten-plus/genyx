@@ -155,11 +155,14 @@ class Decoder3D(nn.Module):
 
 
 class VideoVAE(nn.Module):
-    """Full autoencoder with a perceptual-free but L1 + LPIPS-free objective.
+    """Full autoencoder with an L1 + gradient objective and an optional
+    perceptual term.
 
-    We keep the loss deliberately simple (L1 + gradient L1) so the same code
-    trains on CPU and GPU. Add LPIPS in `honey.models.losses` when a GPU is
-    available — it is the single biggest quality win for the decoder.
+    The pixel loss is deliberately simple so the same code trains on CPU and
+    GPU, but a decoder trained on it alone throws away contrast and edges,
+    and it sets the sharpness ceiling for everything downstream. The
+    perceptual loss in `honey.models.losses` is the way to raise that ceiling:
+    `grad` is free, `vgg` is the strongest.
     """
 
     def __init__(
@@ -209,16 +212,27 @@ class VideoVAE(nn.Module):
         z = self.encode(x)
         return self.decode(z), z
 
-    def loss(self, x: torch.Tensor) -> tuple[torch.Tensor, dict[str, float]]:
+    def loss(
+        self,
+        x: torch.Tensor,
+        perceptual_fn=None,
+        perceptual_weight: float = 0.0,
+    ) -> tuple[torch.Tensor, dict[str, float]]:
         recon, z = self.forward(x)
         l1 = F.l1_loss(recon, x)
         grad_l1 = self._gradient_loss(recon, x)
         loss = l1 + 0.5 * grad_l1
-        return loss, {
+        metrics = {
             "loss": float(loss.detach()),
             "l1": float(l1.detach()),
             "grad_l1": float(grad_l1.detach()),
         }
+        if perceptual_fn is not None and perceptual_weight > 0:
+            perceptual = perceptual_fn(recon, x)
+            loss = loss + perceptual_weight * perceptual
+            metrics["perceptual"] = float(perceptual.detach())
+            metrics["loss"] = float(loss.detach())
+        return loss, metrics
 
     @staticmethod
     def _gradient_loss(pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:

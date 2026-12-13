@@ -70,6 +70,58 @@ class TestVAE(unittest.TestCase):
         self.assertIsNotNone(vae.encoder.conv_out.weight.grad)
 
 
+class TestPerceptualLosses(unittest.TestCase):
+    def test_the_gradient_loss_punishes_blur(self):
+        from honey.models.losses import MultiScaleGradientLoss
+
+        target = torch.zeros(1, 3, 2, 16, 16)
+        target[:, :, :, 8:, :] = 1.0
+
+        sharp = target.clone()
+        blurred = torch.full_like(target, 0.5)
+        blurred[:, :, :, 8:, :] = 0.6
+
+        loss = MultiScaleGradientLoss()
+
+        self.assertGreater(
+            float(loss(blurred, target)),
+            float(loss(sharp, target)),
+        )
+
+    def test_the_gradient_loss_is_zero_for_an_identical_pair(self):
+        from honey.models.losses import MultiScaleGradientLoss
+
+        target = torch.randn(1, 3, 2, 16, 16)
+
+        self.assertAlmostEqual(float(MultiScaleGradientLoss()(target, target)), 0.0, places=6)
+
+    def test_the_vae_loss_accepts_a_perceptual_term(self):
+        from honey.models.losses import MultiScaleGradientLoss
+
+        vae = VideoVAE(
+            latent_channels=4,
+            base_channels=8,
+            channel_multipliers=(1, 2),
+            num_res_blocks=1,
+            spatial_downsample=2,
+            temporal_downsample=2,
+            groups=4,
+        )
+        video = torch.randn(1, 3, 4, 32, 32)
+
+        plain, plain_metrics = vae.loss(video)
+        with_perceptual, metrics = vae.loss(
+            video,
+            perceptual_fn=MultiScaleGradientLoss(),
+            perceptual_weight=1.0,
+        )
+
+        self.assertNotIn("perceptual", plain_metrics)
+        self.assertIn("perceptual", metrics)
+        self.assertTrue(torch.isfinite(with_perceptual))
+        self.assertGreater(float(with_perceptual.detach()), float(plain.detach()))
+
+
 class TestUNet(unittest.TestCase):
     def _net(self, **kwargs):
         defaults = dict(

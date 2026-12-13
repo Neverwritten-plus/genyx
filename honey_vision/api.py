@@ -62,6 +62,10 @@ class VideoRequest:
     adapter: str | None = None
     #: Set to false to skip the metrics; they need CLIP and cost a little time.
     measure: bool = True
+    #: draft | standard | cinematic | ultra | custom
+    quality: str = "standard"
+    #: Set to false to send the prompt exactly as written.
+    enhance_prompt: bool = True
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -80,6 +84,8 @@ class VideoResponse:
     mime_type: str = "video/mp4"
     seed: int = 0
     prompt: str = ""
+    effective_prompt: str = ""
+    quality: str = ""
     model: str = ""
     adapter: str = ""
     measurements: dict = field(default_factory=dict)
@@ -153,6 +159,14 @@ def validate(request: VideoRequest) -> VideoRequest:
             "guidance",
         )
 
+    from .quality import QUALITY_PRESETS
+
+    if request.quality not in QUALITY_PRESETS:
+        raise RequestError(
+            f"quality must be one of: {', '.join(sorted(QUALITY_PRESETS))}",
+            "quality",
+        )
+
     request.prompt = prompt
     return request
 
@@ -161,18 +175,114 @@ def new_request_id() -> str:
     return uuid.uuid4().hex[:16]
 
 
-def run(request: VideoRequest, device: str = "cuda") -> VideoResponse:
+def run(
+    request: VideoRequest,
+    device: str = "cuda",
+    provided: set[str] | None = None,
+) -> VideoResponse:
     """Serve a request: validate it, generate the clip, measure it.
 
     This is the reference implementation of the contract. It is blocking,
     because a free GPU session generates a clip in minutes and a queue would
     add state without adding value.
+
+    `provided` names the fields the caller actually sent. A field that was
+    left at its default follows the quality preset; a field the caller set
+    wins over it.
     """
 
     request_id = new_request_id()
     try:
         validate(request)
     except RequestError as error:
+        return VideoResponse(
+            request_id=request_id,
+            status="failed",
+            prompt=(request.prompt or "")[:200],
+            error=str(error),
+        )
+
+    from .config import get_config
+    from .pipeline import (
+        build_pipeline,
+        generate_with_recovery,
+        load_lora_adapter,
+        save_result,
+    )
+    from .prompt import default_negative_prompt, enhance_prompt
+    from .quality import get_quality
+    from .refine import refine_clip
+
+    sent = provided or set()
+    quality = get_quality(request.quality)
+
+    output_dir = Path("honey_vision/outputs/api")
+    try:
+        config = get_config(request.preset)
+        config.height = request.height
+        config.width = request.width
+        config.num_frames = request.num_frames
+        config.fps = request.fps
+        config.num_inference_steps = (
+            request.steps if "steps" in sent else quality.steps
+        )
+        config.guidance_scale = (
+            request.guidance if "guidance" in sent else quality.guidance
+        )
+        config.seed = request.seed
+
+        effective_prompt = (
+            enhance_prompt(request.prompt) if request.enhance_prompt else request.prompt
+        )
+        negative_prompt = default_negative_prompt(request.negative_prompt)
+
+        pipe = build_pipeline(config, device=device)
+        if request.adapter:
+            load_lora_adapter(pipe, request.adapter)
+
+        frames, report = generate_with_recovery(
+            pipe,
+            config,
+            effective_prompt,
+            build_pipe=lambda cfg: build_pipeline(cfg, device=device),
+            negative_prompt=negative_prompt,
+            seed=request.seed,
+            device=device,
+        )
+
+        if not quality.plan.is_identity():
+            frames = refine_clip(frames, quality.plan)
+            report.extra["refine"] = quality.plan.as_dict()
+
+        written, report_path = save_result(
+            output_dir / f"{request_id}.mp4",
+            frames,
+            report,
+            fps=request.fps,
+            report_path=output_dir / f"{request_id}.json",
+        )
+
+        measurements = report.as_dict()
+        if request.measure:
+            from .evaluate import clip_score, ClipScorer
+
+            scorer = ClipScorer(device=device)
+            measurements["clip_score"] = clip_score(scorer, frames, request.prompt)
+
+        return VideoResponse(
+            request_id=request_id,
+            status="completed",
+            video_path=str(written),
+            video_bytes=written.stat().st_size,
+            seed=request.seed,
+            prompt=request.prompt,
+            effective_prompt=effective_prompt,
+            quality=quality.name,
+            model=config.repo_id,
+            adapter=request.adapter or "",
+            measurements=measurements,
+        )
+    except Exception as error:  # noqa: BLE001 - the contract reports failures
         return VideoResponse(
             request_id=request_id,
             status="failed",
@@ -304,7 +414,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> No
                 return
 
             request = VideoRequest(**payload)
-            response = run(request, device=device)
+            response = run(request, device=device, provided=set(payload.keys()))
             self._send(200 if response.status == "completed" else 500, response.as_dict())
 
         def log_message(self, format, *args):  # noqa: A002 - the http.server API
@@ -330,6 +440,8 @@ def main() -> None:
     parser.add_argument("--guidance", type=float, default=5.0)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--adapter", default=None)
+    parser.add_argument("--quality", default="standard")
+    parser.add_argument("--negative-prompt", default="")
     args = parser.parse_args()
 
     if args.prompt:
@@ -342,8 +454,10 @@ def main() -> None:
             guidance=args.guidance,
             seed=args.seed,
             adapter=args.adapter,
+            quality=args.quality,
+            negative_prompt=args.negative_prompt,
         )
-        response = run(request, device=args.device)
+        response = run(request, device=args.device, provided={"steps", "guidance"})
         print(response.to_json())
         raise SystemExit(0 if response.status == "completed" else 1)
 

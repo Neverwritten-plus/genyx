@@ -159,6 +159,28 @@ The learning rate warms up and then decays on a cosine schedule, which matters
 for long runs: a constant rate keeps the weights bouncing and the final
 reconstruction stays soft.
 
+### The decoder is trained with a perceptual loss
+
+The decoder sets the sharpness ceiling for everything the model produces, and
+a decoder trained on pixel loss alone is happy with a smooth version of the
+picture: on the preserved checkpoint it keeps 44 % of the original contrast.
+A perceptual loss is what fixes that, and there are two:
+
+```bash
+# free, no weights to download, runs on the CPU
+python3 -m honey.train_vae --preset cpu_base --perceptual grad
+
+# the strongest: a feature loss on a pretrained VGG
+python3 -m honey.train_vae --preset gpu_colab --perceptual vgg --perceptual-weight 1.0
+```
+
+`grad` measures the difference between the gradients of the reconstruction
+and the original at three resolutions. `vgg` compares the features of a
+pretrained VGG, which needs torchvision and downloads its weights once; it
+falls back to `grad` with a warning if torchvision is missing.
+
+The `cpu_base` preset trains with `grad`, and the GPU presets with `vgg`.
+
 ### Training on a free GPU
 
 ```bash

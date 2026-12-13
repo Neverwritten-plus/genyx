@@ -19,6 +19,7 @@ from torch.utils.data import DataLoader
 
 from .config import get_config
 from .data.dataset import SyntheticVideoDataset, VideoClipDataset
+from .models.losses import build_perceptual_loss
 from .models.vae import VideoVAE
 from .train_utils import (
     autocast,
@@ -69,6 +70,18 @@ def main() -> None:
     )
     parser.add_argument("--resolution", type=int, default=None, help="training resolution")
     parser.add_argument("--frames", type=int, default=None, help="frames per clip")
+    parser.add_argument(
+        "--perceptual",
+        default=None,
+        choices=("none", "grad", "vgg"),
+        help="the perceptual loss to train the decoder with",
+    )
+    parser.add_argument(
+        "--perceptual-weight",
+        type=float,
+        default=None,
+        help="how much weight the perceptual loss carries",
+    )
     parser.add_argument("--output", default=None)
     parser.add_argument("--resume", default=None)
     args = parser.parse_args()
@@ -90,6 +103,12 @@ def main() -> None:
         cfg.data.resolution = args.resolution
     if args.frames is not None:
         cfg.data.frames = args.frames
+    if args.perceptual is not None:
+        cfg.train.perceptual_kind = args.perceptual
+        if args.perceptual_weight is None and args.perceptual != "none":
+            cfg.train.perceptual_weight = 1.0
+    if args.perceptual_weight is not None:
+        cfg.train.perceptual_weight = args.perceptual_weight
     if args.output:
         cfg.train.checkpoint_dir = args.output
 
@@ -124,6 +143,17 @@ def main() -> None:
     scaler = make_scaler(device, cfg.train.mixed_precision)
     if cfg.train.mixed_precision:
         print(f"[honey] mixed precision: {scaler.is_enabled()}")
+
+    perceptual = None
+    if cfg.train.perceptual_weight > 0:
+        perceptual = build_perceptual_loss(cfg.train.perceptual_kind, device)
+        if perceptual is None:
+            print("[honey] no perceptual loss available; training on the pixel loss alone")
+        else:
+            print(
+                f"[honey] perceptual loss: {cfg.train.perceptual_kind} "
+                f"(weight {cfg.train.perceptual_weight})"
+            )
 
     ckpt_dir = Path(cfg.train.checkpoint_dir)
     log_path = ckpt_dir / "vae_train.jsonl"
@@ -161,7 +191,11 @@ def main() -> None:
 
             video = batch["video"].to(device)
             with autocast(device, cfg.train.mixed_precision):
-                loss, metrics = model.loss(video)
+                loss, metrics = model.loss(
+                    video,
+                    perceptual_fn=perceptual,
+                    perceptual_weight=cfg.train.perceptual_weight,
+                )
 
             optimizer.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()

@@ -111,6 +111,12 @@ class TrainConfig:
     resume: str | None = None
     # Cap on training samples per video per epoch, keeps CPU runs tractable.
     max_seconds: float = 1e9
+    #: The perceptual loss the decoder is trained with: none | grad | vgg.
+    #: `grad` is free and runs anywhere; `vgg` is the strongest and needs
+    #: torchvision and a GPU to be worth it.
+    perceptual_kind: str = "none"
+    #: How much weight the perceptual loss carries against the pixel loss.
+    perceptual_weight: float = 0.0
 
 
 @dataclass
@@ -256,6 +262,8 @@ def cpu_base() -> Config:
             sample_every=500,
             num_workers=2,
             device="cpu",
+            perceptual_kind="grad",
+            perceptual_weight=1.0,
         ),
     )
 
@@ -304,6 +312,8 @@ def gpu_base() -> Config:
             num_workers=8,
             device="cuda",
             mixed_precision=True,
+            perceptual_kind="vgg",
+            perceptual_weight=1.0,
         ),
     )
 
@@ -362,6 +372,8 @@ def gpu_colab() -> Config:
             device="cuda",
             mixed_precision=True,
             text_lr_multiplier=40,
+            perceptual_kind="vgg",
+            perceptual_weight=1.0,
         ),
     )
 

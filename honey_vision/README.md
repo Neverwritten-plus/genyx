@@ -147,6 +147,70 @@ asked for says so.
 | `wan-14b-i2v` | 832x480 | 49 | 30 | image-to-video, needs the image encoder |
 | `cogvideox-2b` | 720x480 | 49 | 50 | the fallback with the best-documented training script |
 
+## The realism layer
+
+The sampler produces correct frames, not footage. Three things separate the
+two, and HONEY Vision treats all three as part of the engine rather than as
+post-processing someone else might do.
+
+### The prompt is expanded, not just sent
+
+A foundation model reads a sentence literally. "a cat" produces a cat on an
+empty background, because the sentence never asked for a place, a lens, light
+or texture. `honey_vision/prompt.py` expands the sentence with exactly those
+things and nothing else: the user's subject stays first and untouched, and
+the added clauses describe how that subject is seen.
+
+```python
+from honey_vision.prompt import enhance_prompt
+
+enhance_prompt("a lighthouse at night in fog")
+```
+
+The profile is chosen from the subject — a portrait, a sports action, a
+street, a night scene — and clauses the prompt already contains are not
+repeated. Set `enhance_prompt=False` (or pass `--no-enhance`) to send the
+sentence exactly as written.
+
+### The negative prompt is never empty
+
+Blur, watermarks, deformed faces, text on screen and flicker are all things
+the model will happily produce if they are not ruled out. The defaults cover
+them; a caller's own terms are added to them.
+
+### The frames get a second pass
+
+`honey_vision/refine.py` runs over the decoded frames on the CPU, in
+milliseconds:
+
+* **flicker removal** — the brightness of each frame is compared with the
+  smooth trend of the clip and the deviation is removed, so a clip stops
+  pulsing. Per-frame noise is then pulled towards the neighbours, but only
+  where the picture is not moving.
+* **a sharpen, a grade and a vignette** — the response a camera and a
+  colourist would give it, not a flat frame.
+* **an upscale** — bicubic, so the clip is presented at the size it is
+  watched at. It cannot invent detail the model did not produce.
+
+The pass is chosen by the quality preset:
+
+| quality | steps | guidance | the second pass |
+|---|---|---|---|
+| `draft` | 16 | 4.0 | none |
+| `standard` | 30 | 5.0 | flicker, light sharpen, gentle grade |
+| `cinematic` | 50 | 5.5 | the same plus a full grade and a two-times upscale |
+| `ultra` | 60 | 6.0 | the same plus grain and the heaviest sharpen |
+| `custom` | as sent | as sent | none |
+
+```bash
+python3 -m honey_vision.runner sample \
+    --prompt "a lighthouse at night in fog" \
+    --quality cinematic --output honey_vision/outputs/clip.mp4
+```
+
+The web studio has the same selector, and the prompt the model actually
+received is shown under the finished clip.
+
 ## Fine-tuning (LoRA)
 
 ```bash
@@ -160,6 +224,32 @@ python3 -m honey_vision.finetune \
     --output honey_vision/checkpoints/lora \
     --mirror /content/drive/MyDrive/honey_vision
 ```
+
+### Building the dataset
+
+A clip without a caption teaches the model that those frames mean nothing, so
+every clip needs one. When the footage is already organised by class, the
+folder name is the caption and nothing else is needed:
+
+```bash
+python3 -m honey_vision.caption --videos mydata --folder-captions
+```
+
+When it is not, an image captioner reads three frames from each clip and
+writes what it sees. The captions are short and describe the shot rather than
+the movement, which is what the model has to learn:
+
+```bash
+python3 -m honey_vision.caption --videos mydata --output mydata/metadata.csv
+```
+
+The CSV is the format the trainer reads: a caption and the clip, relative to
+the dataset root. A clip that cannot be decoded is skipped and reported
+rather than stopping the run.
+
+The captions should be checked once by eye before a run that costs hours. A
+caption that describes the wrong thing is worse than no caption, because it
+teaches the wrong thing confidently.
 
 What the loop does to fit a 16 GB card:
 
@@ -289,8 +379,11 @@ failing.
 
 ```
 GET  /api/honey-vision/status   -> {"ready": false, "modelInstalled": false, ...}
-POST /api/honey-vision          -> { prompt, steps, guidance, seed } -> video/mp4
+POST /api/honey-vision          -> { prompt, quality, negativePrompt, steps, guidance, seed } -> video/mp4
 ```
+
+The response carries the prompt the model actually received in the
+`X-Honey-Prompt` header, and the quality it ran at in `X-Honey-Quality`.
 
 ## The inference contract
 
@@ -346,3 +439,10 @@ out-of-memory ladder, the benchmark comparison, the API contract and the
 acceptance validator — including that the validator rejects a missing clip, a
 still image, a blank output, a flickering output, a prompt-agnostic model and
 a CPU run.
+
+It also covers the realism layer: that the prompt expander keeps the subject
+and does not repeat itself, that the negative prompt covers the cheap
+artefacts, that the quality presets are ordered by effort, that the flicker
+pass removes jitter without smearing motion, that the upscale keeps the
+picture and that the captioner writes one row per clip and survives a broken
+file.

@@ -9,10 +9,26 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
 
 type Status = "idle" | "loading" | "done" | "error";
+
+interface QualityPreset {
+  name: string;
+  label: string;
+  description: string;
+  steps: number;
+  guidance: number;
+  upscale: number;
+}
 
 interface VisionState {
   ready: boolean;
@@ -21,12 +37,34 @@ interface VisionState {
   device?: string;
   defaultModel?: string;
   availableModels?: string[];
+  qualities?: Record<string, QualityPreset>;
   note?: string;
   error?: string;
 }
 
+const FALLBACK_QUALITIES: QualityPreset[] = [
+  {
+    name: "standard",
+    label: "Standard",
+    description: "The default. Flicker suppression, a light sharpen and a gentle grade.",
+    steps: 30,
+    guidance: 5,
+    upscale: 1,
+  },
+  {
+    name: "cinematic",
+    label: "Cinematic",
+    description: "More sampling, a full grade and a two-times upscale.",
+    steps: 50,
+    guidance: 5.5,
+    upscale: 2,
+  },
+];
+
 export function HoneyVisionStudio() {
   const [prompt, setPrompt] = useState("");
+  const [negativePrompt, setNegativePrompt] = useState("");
+  const [quality, setQuality] = useState("standard");
   const [steps, setSteps] = useState(30);
   const [guidance, setGuidance] = useState(5);
   const [seed, setSeed] = useState(0);
@@ -34,6 +72,7 @@ export function HoneyVisionStudio() {
   const [error, setError] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [model, setModel] = useState<VisionState | null>(null);
+  const [usedPrompt, setUsedPrompt] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,6 +118,8 @@ export function HoneyVisionStudio() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: prompt.trim(),
+          negativePrompt: negativePrompt.trim(),
+          quality,
           steps,
           guidance,
           seed,
@@ -89,6 +130,9 @@ export function HoneyVisionStudio() {
         const payload = await response.json().catch(() => null);
         throw new Error(payload?.error ?? `The model returned ${response.status}.`);
       }
+
+      const effective = response.headers.get("X-Honey-Prompt");
+      setUsedPrompt(effective);
 
       const blob = await response.blob();
       if (videoUrl) URL.revokeObjectURL(videoUrl);
@@ -101,7 +145,7 @@ export function HoneyVisionStudio() {
       setStatus("error");
       toast.error(message);
     }
-  }, [prompt, steps, guidance, seed, videoUrl]);
+  }, [prompt, negativePrompt, quality, steps, guidance, seed, videoUrl]);
 
   const isLoading = status === "loading";
   const unavailable = model !== null && !model.ready;
@@ -167,6 +211,15 @@ export function HoneyVisionStudio() {
               </Button>
             </div>
           )}
+
+          {usedPrompt && (
+            <div className="mt-4 rounded-lg border bg-muted/30 p-3">
+              <p className="text-xs font-medium">Prompt used</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {usedPrompt}
+              </p>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -204,6 +257,40 @@ export function HoneyVisionStudio() {
             />
           </div>
 
+          <div className="space-y-2">
+            <Label htmlFor="vision-quality">Quality</Label>
+            <Select
+              value={quality}
+              onValueChange={(value) => {
+                setQuality(value);
+                const preset = model?.qualities?.[value];
+                if (preset) {
+                  setSteps(preset.steps);
+                  setGuidance(preset.guidance);
+                }
+              }}
+              disabled={isLoading}
+            >
+              <SelectTrigger id="vision-quality">
+                <SelectValue placeholder="Standard" />
+              </SelectTrigger>
+              <SelectContent>
+                {(model?.qualities
+                  ? Object.values(model.qualities)
+                  : FALLBACK_QUALITIES
+                ).map((preset) => (
+                  <SelectItem key={preset.name} value={preset.name}>
+                    {preset.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              {model?.qualities?.[quality]?.description ??
+                "Higher quality samples longer and refines the frames."}
+            </p>
+          </div>
+
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <Label htmlFor="vision-steps">Sampling steps</Label>
@@ -238,6 +325,23 @@ export function HoneyVisionStudio() {
               onValueChange={([value]) => setGuidance(value)}
               disabled={isLoading}
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="vision-negative">Avoid</Label>
+            <Textarea
+              id="vision-negative"
+              value={negativePrompt}
+              onChange={(event) => setNegativePrompt(event.target.value)}
+              placeholder="crowded background, text on screen"
+              rows={2}
+              className="resize-none text-base"
+              disabled={isLoading}
+            />
+            <p className="text-xs text-muted-foreground">
+              Added to the defaults that keep blur, artefacts and watermarks
+              out of the clip.
+            </p>
           </div>
 
           <div className="space-y-2">

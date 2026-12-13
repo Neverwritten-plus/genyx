@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from .config import PRESETS, get_config
+from .quality import describe_qualities, get_quality
 from .registry import REGISTRY, describe
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +50,7 @@ def status() -> dict:
         "device": device,
         "availableModels": sorted(REGISTRY),
         "presets": sorted(PRESETS),
+        "qualities": describe_qualities(),
         "defaultModel": get_config("wan-1.3b-t2v").repo_id,
         "note": (
             "HONEY Vision runs a pretrained open-weight video foundation. "
@@ -70,18 +72,32 @@ def sample(
     frames: int | None = None,
     adapter: str | None = None,
     device: str = "cuda",
+    quality: str = "standard",
+    negative_prompt: str = "",
+    enhance: bool = True,
+    upscale: int | None = None,
 ) -> dict:
     """Generate one clip with the foundation model."""
 
+    from dataclasses import replace
+
     from .pipeline import build_pipeline, generate, load_lora_adapter, write_video
+    from .prompt import default_negative_prompt, enhance_prompt
+    from .refine import refine_clip
+
+    quality_preset = get_quality(quality)
 
     config = get_config(preset)
     if local_model_dir():
         config.local_dir = local_model_dir()
     if steps is not None:
         config.num_inference_steps = steps
+    else:
+        config.num_inference_steps = quality_preset.steps
     if guidance is not None:
         config.guidance_scale = guidance
+    else:
+        config.guidance_scale = quality_preset.guidance
     if height is not None:
         config.height = height
     if width is not None:
@@ -90,13 +106,37 @@ def sample(
         config.num_frames = frames
     config.seed = seed
 
+    effective_prompt = enhance_prompt(prompt) if enhance else prompt.strip()
+    negative = default_negative_prompt(negative_prompt)
+
     pipe = build_pipeline(config, device=device)
     if adapter:
         load_lora_adapter(pipe, adapter)
 
-    clip, report = generate(pipe, config, prompt, seed=seed, device=device)
+    clip, report = generate(
+        pipe,
+        config,
+        effective_prompt,
+        negative_prompt=negative,
+        seed=seed,
+        device=device,
+    )
+
+    plan = quality_preset.plan
+    if upscale is not None:
+        plan = replace(plan, upscale=max(1, int(upscale)))
+    if not plan.is_identity():
+        clip = refine_clip(clip, plan)
+
     written = write_video(output, clip, fps=config.fps)
-    return {"path": str(written), **report.__dict__}
+    return {
+        "path": str(written),
+        "quality": quality_preset.name,
+        "effectivePrompt": effective_prompt,
+        "negativePrompt": negative,
+        "refine": plan.as_dict(),
+        **report.__dict__,
+    }
 
 
 def main() -> None:
@@ -117,6 +157,27 @@ def main() -> None:
     sample_parser.add_argument("--frames", type=int, default=None)
     sample_parser.add_argument("--adapter", default=None)
     sample_parser.add_argument("--device", default="cuda")
+    sample_parser.add_argument(
+        "--quality",
+        default="standard",
+        help="draft | standard | cinematic | ultra | custom",
+    )
+    sample_parser.add_argument(
+        "--negative-prompt",
+        default="",
+        help="extra terms to keep out of the clip, on top of the defaults",
+    )
+    sample_parser.add_argument(
+        "--no-enhance",
+        action="store_true",
+        help="send the prompt exactly as written, without the camera and light clauses",
+    )
+    sample_parser.add_argument(
+        "--upscale",
+        type=int,
+        default=None,
+        help="override the upscale factor the quality preset asks for",
+    )
     sample_parser.add_argument(
         "--report", default="", help="also write the run report as JSON to this path"
     )
@@ -179,6 +240,10 @@ def main() -> None:
         frames=args.frames,
         adapter=args.adapter,
         device=args.device,
+        quality=args.quality,
+        negative_prompt=args.negative_prompt,
+        enhance=not args.no_enhance,
+        upscale=args.upscale,
     )
     if args.report:
         report_path = Path(args.report)
