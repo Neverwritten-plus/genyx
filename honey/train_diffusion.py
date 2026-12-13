@@ -149,6 +149,12 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--lr", type=float, default=None)
     parser.add_argument("--synthetic", action="store_true")
+    parser.add_argument(
+        "--max-seconds",
+        type=float,
+        default=None,
+        help="wall-clock budget for the run; it stops cleanly when exceeded",
+    )
     parser.add_argument("--resolution", type=int, default=None, help="training resolution")
     parser.add_argument("--frames", type=int, default=None, help="frames per clip")
     parser.add_argument("--vae", default=None, help="path to a trained VAE checkpoint")
@@ -184,6 +190,8 @@ def main() -> None:
         cfg.train.batch_size = args.batch_size
     if args.lr is not None:
         cfg.train.lr = args.lr
+    if args.max_seconds is not None:
+        cfg.train.max_seconds = args.max_seconds
     if args.resolution is not None:
         cfg.data.resolution = args.resolution
     if args.frames is not None:
@@ -284,6 +292,17 @@ def main() -> None:
     while not done:
         for batch in loader:
             if step >= cfg.train.max_steps:
+                done = True
+                break
+
+            # A wall-clock budget keeps a long CPU run from monopolising the
+            # machine: the development server and the GPU work need the cores.
+            if cfg.train.max_seconds > 0 and timer.elapsed > cfg.train.max_seconds:
+                print(
+                    f"[honey] wall-clock budget of {cfg.train.max_seconds:.0f}s reached "
+                    f"at step {step}; stopping cleanly",
+                    flush=True,
+                )
                 done = True
                 break
 

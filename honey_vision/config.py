@@ -62,7 +62,9 @@ class VisionConfig:
 
     model: str = DEFAULT_MODEL
     task: str = "t2v"
-    dtype: str = "bfloat16"
+    #: "auto" lets the hardware decide: FP16 on a Turing T4, BF16 on Ampere
+    #: and newer, FP32 on the CPU. See `honey_vision/precision.py`.
+    dtype: str = "auto"
     #: none | model | sequential | group
     offload: str = "model"
     vae_tiling: bool = True
@@ -100,7 +102,7 @@ PRESETS: dict[str, VisionConfig] = {
     "wan-1.3b-t2v": VisionConfig(
         model="wan-1.3b-t2v",
         task="t2v",
-        dtype="bfloat16",
+        dtype="auto",
         offload="model",
         quantization="none",
         num_inference_steps=30,
@@ -120,11 +122,62 @@ PRESETS: dict[str, VisionConfig] = {
             fps=16,
         ),
     ),
+    # The low-memory smoke configuration: one prompt, 416x240, 17 frames and
+    # 20 steps. It is the first thing to run on a new machine, because it
+    # proves the whole path (weights, precision, offload, decode, write) in a
+    # couple of minutes without risking an out-of-memory crash.
+    "wan-1.3b-smoke": VisionConfig(
+        model="wan-1.3b-t2v",
+        task="t2v",
+        dtype="auto",
+        offload="model",
+        quantization="none",
+        num_inference_steps=20,
+        guidance_scale=5.0,
+        height=240,
+        width=416,
+        num_frames=17,
+        fps=12,
+        lora=LoraConfig(rank=16, alpha=16),
+        train=TrainConfig(
+            max_steps=50,
+            batch_size=1,
+            learning_rate=1e-4,
+            height=240,
+            width=416,
+            num_frames=17,
+            fps=12,
+        ),
+    ),
+    # Portrait 9:16 for vertical delivery (phones, shorts).
+    "wan-1.3b-portrait": VisionConfig(
+        model="wan-1.3b-t2v",
+        task="t2v",
+        dtype="auto",
+        offload="model",
+        quantization="none",
+        num_inference_steps=30,
+        guidance_scale=5.0,
+        height=848,
+        width=480,
+        num_frames=49,
+        fps=16,
+        lora=LoraConfig(rank=32, alpha=32),
+        train=TrainConfig(
+            max_steps=2000,
+            batch_size=1,
+            learning_rate=1e-4,
+            height=848,
+            width=480,
+            num_frames=49,
+            fps=16,
+        ),
+    ),
     # Image-to-video: same family, much heavier, needs the image encoder.
     "wan-14b-i2v": VisionConfig(
         model="wan-14b-i2v",
         task="i2v",
-        dtype="bfloat16",
+        dtype="auto",
         offload="group",
         quantization="none",
         num_inference_steps=30,
@@ -148,7 +201,7 @@ PRESETS: dict[str, VisionConfig] = {
     "cogvideox-2b": VisionConfig(
         model="cogvideox-2b",
         task="t2v",
-        dtype="float16",
+        dtype="auto",
         offload="model",
         quantization="none",
         num_inference_steps=50,

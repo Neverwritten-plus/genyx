@@ -281,6 +281,15 @@ def main() -> None:
     parser.add_argument("--no-8bit-adam", action="store_true")
     parser.add_argument("--no-gradient-checkpointing", action="store_true")
     parser.add_argument("--smoke", action="store_true", help="run a handful of steps and exit")
+    parser.add_argument(
+        "--memory-probe",
+        type=int,
+        default=0,
+        help=(
+            "run this many steps, report the peak memory the loop actually "
+            "needs, then exit without training"
+        ),
+    )
     args = parser.parse_args()
 
     config = get_config(args.preset)
@@ -421,6 +430,38 @@ def main() -> None:
         if args.smoke and step >= 5:
             print("[honey-vision] smoke run finished")
             break
+
+        if args.memory_probe and step >= args.memory_probe:
+            break
+
+    if args.memory_probe:
+        # The point of the probe is the number, not the weights: how much
+        # memory does one step of this configuration actually need?
+        peak_allocated = (
+            torch.cuda.max_memory_allocated() / 1e9 if device.type == "cuda" else 0.0
+        )
+        peak_reserved = (
+            torch.cuda.max_memory_reserved() / 1e9 if device.type == "cuda" else 0.0
+        )
+        probe = {
+            "preset": args.preset,
+            "steps_run": step,
+            "resolution": [train.width, train.height],
+            "frames": train.num_frames,
+            "batch_size": train.batch_size,
+            "rank": args.rank or config.lora.rank,
+            "gradient_checkpointing": train.gradient_checkpointing
+            and not args.no_gradient_checkpointing,
+            "peak_vram_gb": peak_allocated,
+            "reserved_vram_gb": peak_reserved,
+            "seconds": time.perf_counter() - start_time,
+            "seconds_per_step": (time.perf_counter() - start_time) / max(step, 1),
+        }
+        probe_path = Path(train.output_dir) / "memory_probe.json"
+        probe_path.parent.mkdir(parents=True, exist_ok=True)
+        probe_path.write_text(json.dumps(probe, indent=2))
+        print(f"[honey-vision] memory probe: {json.dumps(probe)}")
+        return
 
     save_training_state(
         model, optimizer, step, train.output_dir, train.mirror_dir or None,

@@ -48,6 +48,18 @@ class ResourceReport:
             f"{self.frames} frames at {self.resolution[0]}x{self.resolution[1]}"
         )
 
+    def as_dict(self) -> dict:
+        return {
+            "seconds": self.seconds,
+            "seconds_per_step": self.seconds_per_step,
+            "peak_vram_gb": self.peak_vram_gb,
+            "reserved_vram_gb": self.reserved_vram_gb,
+            "steps": self.steps,
+            "frames": self.frames,
+            "resolution": list(self.resolution),
+            **self.extra,
+        }
+
 
 def torch_dtype(name: str):
     import torch
@@ -65,6 +77,21 @@ def _resolve_pipeline_class(config: VisionConfig):
     return getattr(module, class_name)
 
 
+def resolve_dtype(config: VisionConfig):
+    """Pick the precision for this machine and explain the choice.
+
+    A Turing T4 (compute capability 7.5) has no native BF16 support, so the
+    "auto" setting resolves to FP16 there and to BF16 on Ampere and newer.
+    """
+
+    from .precision import select_precision
+
+    if config.dtype == "auto":
+        policy = select_precision()
+        return policy.torch_dtype, policy
+    return torch_dtype(config.dtype), None
+
+
 def build_pipeline(config: VisionConfig, device: str = "cuda"):
     """Load a foundation model with the memory strategy the config asks for.
 
@@ -77,7 +104,9 @@ def build_pipeline(config: VisionConfig, device: str = "cuda"):
     import torch
 
     pipeline_class = _resolve_pipeline_class(config)
-    dtype = torch_dtype(config.dtype)
+    dtype, policy = resolve_dtype(config)
+    if policy is not None:
+        print(f"[honey-vision] precision: {policy.dtype_name} ({policy.reason})")
 
     kwargs: dict = {"torch_dtype": dtype}
     if config.local_dir:
@@ -266,6 +295,192 @@ def generate(
         extra={"model": config.model, "task": config.task, "seed": seed},
     )
     return frames, report
+
+
+def recovery_ladder(config: VisionConfig) -> list[dict]:
+    """Ordered fallbacks to try when a generation runs out of memory.
+
+    Each rung gives up the least important thing first: sampling steps, then
+    frames, then resolution, then precision, then the offload strategy.
+    The rungs that change how the pipeline is built are marked so the caller
+    knows it has to rebuild the pipeline rather than just call it again.
+    """
+
+    ladder: list[dict] = []
+
+    if config.num_inference_steps > 20:
+        ladder.append(
+            {
+                "name": "fewer-steps",
+                "steps": 20,
+                "rebuild": False,
+                "detail": "sampling steps reduced to 20",
+            }
+        )
+
+    for frames in (33, 17):
+        if frames < config.num_frames:
+            ladder.append(
+                {
+                    "name": "fewer-frames",
+                    "num_frames": frames,
+                    "rebuild": False,
+                    "detail": f"frame count reduced to {frames}",
+                }
+            )
+
+    for scale in (0.75, 0.5):
+        width = int(config.width * scale) // 16 * 16
+        height = int(config.height * scale) // 16 * 16
+        if width < config.width and height < config.height:
+            ladder.append(
+                {
+                    "name": "lower-resolution",
+                    "width": width,
+                    "height": height,
+                    "rebuild": False,
+                    "detail": f"resolution reduced to {width}x{height}",
+                }
+            )
+
+    if config.quantization == "none":
+        ladder.append(
+            {
+                "name": "int8-quantization",
+                "quantization": "int8",
+                "rebuild": True,
+                "detail": "the transformer loaded in int8",
+            }
+        )
+
+    if config.offload != "sequential":
+        ladder.append(
+            {
+                "name": "sequential-offload",
+                "offload": "sequential",
+                "rebuild": True,
+                "detail": "weights moved one module at a time",
+            }
+        )
+
+    return ladder
+
+
+def apply_recovery(config: VisionConfig, rung: dict) -> VisionConfig:
+    """Return a copy of the config with one recovery rung applied."""
+
+    from dataclasses import replace
+
+    changes = {
+        key: value
+        for key, value in rung.items()
+        if key not in {"name", "rebuild", "detail"}
+    }
+    return replace(config, **changes)
+
+
+def generate_with_recovery(
+    pipe,
+    config: VisionConfig,
+    prompt: str,
+    build_pipe=None,
+    negative_prompt: str = "",
+    image=None,
+    steps: int | None = None,
+    guidance_scale: float | None = None,
+    height: int | None = None,
+    width: int | None = None,
+    num_frames: int | None = None,
+    seed: int | None = None,
+    device: str = "cuda",
+) -> tuple[np.ndarray, ResourceReport]:
+    """Generate a clip, backing off through the recovery ladder on OOM.
+
+    `build_pipe` is called when a rung changes how the pipeline itself is
+    constructed (quantisation or the offload strategy); without it those
+    rungs are skipped.
+    """
+
+    import torch
+
+    ladder = recovery_ladder(config)
+    attempt = 0
+    recoveries: list[str] = []
+
+    while True:
+        try:
+            frames, report = generate(
+                pipe,
+                config,
+                prompt,
+                negative_prompt=negative_prompt,
+                image=image,
+                steps=steps,
+                guidance_scale=guidance_scale,
+                height=height,
+                width=width,
+                num_frames=num_frames,
+                seed=seed,
+                device=device,
+            )
+            report.extra["recoveries"] = recoveries
+            report.extra["attempts"] = attempt + 1
+            return frames, report
+        except torch.cuda.OutOfMemoryError as error:
+            if attempt >= len(ladder):
+                raise RuntimeError(
+                    "out of memory and the recovery ladder is exhausted: "
+                    + str(error)
+                ) from error
+
+            rung = ladder[attempt]
+            attempt += 1
+            if rung.get("rebuild") and build_pipe is None:
+                continue
+
+            print(
+                f"[honey-vision] out of memory; recovery {rung['name']}: {rung['detail']}",
+                flush=True,
+            )
+            recoveries.append(f"{rung['name']}: {rung['detail']}")
+
+            # The new settings override the caller's arguments too.
+            steps = rung.get("steps", steps)
+            height = rung.get("height", height)
+            width = rung.get("width", width)
+            num_frames = rung.get("num_frames", num_frames)
+
+            config = apply_recovery(config, rung)
+            if rung.get("rebuild"):
+                pipe = build_pipe(config)
+            else:
+                torch.cuda.empty_cache()
+
+
+def save_result(
+    output_path: str | Path,
+    frames: np.ndarray,
+    report: ResourceReport,
+    fps: int,
+    report_path: str | Path | None = None,
+) -> tuple[Path, Path]:
+    """Write the clip and its measurements, immediately.
+
+    A notebook that disconnects mid-run must not lose the clips it already
+    produced, so the video and the JSON report are written as soon as the
+    clip exists rather than at the end of the session.
+    """
+
+    import json
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    written = write_video(output_path, frames, fps=fps)
+
+    report_path = Path(report_path) if report_path else written.with_suffix(".json")
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report.as_dict(), indent=2))
+    return written, report_path
 
 
 def _extract_frames(output) -> np.ndarray:

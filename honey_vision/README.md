@@ -73,6 +73,48 @@ in separate environments:
 pip install -r honey_vision/requirements-gpu.txt
 ```
 
+## Before you run anything: preflight
+
+```bash
+python3 -m honey_vision.preflight --preset wan-1.3b-smoke
+```
+
+It checks the GPU and its compute capability, the precision the run will
+actually use, the system RAM the offloaded text encoder needs, the free disk
+for the weights, and the dependency stack. It exits non-zero when something
+would block the run.
+
+### Precision is chosen by the hardware, not by preference
+
+`dtype: "auto"` resolves per machine:
+
+| GPU | compute capability | format | why |
+|---|---|---|---|
+| T4 (Turing) | 7.5 | **FP16** | no native BF16; BF16 is emulated and slow |
+| A100 / L4 / RTX 30-40 | 8.0+ | **BF16** | native BF16 tensor cores, no loss scaling |
+| CPU | — | FP32 | correct, slow |
+
+`select_precision()` reports the choice and the reason. Asking for BF16 on a
+T4 is honoured by **downgrading to FP16** with a warning, not by silently
+running an emulated kernel.
+
+The numerically sensitive operations are validated separately:
+`validate_sensitive_operations` checks that the flow-matching target
+(`noise - latents`) stays inside the range of the chosen format and reports
+the measured headroom, because an FP16 overflow there shows up as a NaN loss
+several steps later rather than as an error.
+
+## Getting the weights
+
+```bash
+python3 -m honey_vision.download --preset wan-1.3b-t2v --destination /content/models
+```
+
+The downloader plans before it fetches: it keeps the safetensors of one
+precision and skips the duplicates in another, plus every alternative format
+(`.bin`, `.pth`, ONNX) that this engine never loads. `--plan-only` prints
+the plan without downloading anything.
+
 ## Inference
 
 ```bash
@@ -82,10 +124,28 @@ python3 -m honey_vision.runner sample \
     --output honey_vision/outputs/clip.mp4 --steps 30 --seed 0
 ```
 
-The loader applies the memory strategy for the chosen preset: bf16 weights,
-model CPU offload by default, VAE tiling, and optional int8 or nf4
-quantisation (`--quantization`). Set `HONEY_VISION_MODEL_DIR` to a local
+The loader applies the memory strategy for the chosen preset: the
+hardware-appropriate dtype, model CPU offload by default, VAE tiling, and
+optional int8 or nf4 quantisation. Set `HONEY_VISION_MODEL_DIR` to a local
 snapshot of the weights to avoid re-downloading them.
+
+### Out of memory is recovered, not fatal
+
+`generate_with_recovery` walks a ladder when a generation does not fit:
+fewer sampling steps, then fewer frames, then a lower resolution, then int8
+quantisation, then sequential offloading. Each fallback is recorded in the
+report under `recoveries`, so a clip produced at a lower resolution than
+asked for says so.
+
+### Presets
+
+| preset | resolution | frames | steps | purpose |
+|---|---|---|---|---|
+| `wan-1.3b-smoke` | 416x240 | 17 | 20 | the first thing to run: one prompt, a couple of minutes, small enough not to OOM |
+| `wan-1.3b-t2v` | 832x480 | 49 | 30 | the benchmark configuration |
+| `wan-1.3b-portrait` | 480x848 | 49 | 30 | vertical 9:16 |
+| `wan-14b-i2v` | 832x480 | 49 | 30 | image-to-video, needs the image encoder |
+| `cogvideox-2b` | 720x480 | 49 | 50 | the fallback with the best-documented training script |
 
 ## Fine-tuning (LoRA)
 
@@ -113,6 +173,18 @@ What the loop does to fit a 16 GB card:
 * `--mirror` keeps a second copy on persistent storage (Drive on Colab, a
   Kaggle output dataset)
 
+### Measure the memory before training for hours
+
+```bash
+python3 -m honey_vision.finetune --preset wan-1.3b-t2v --data mydata \
+    --memory-probe 3 --resolution 480 --frames 25
+```
+
+The probe runs a few steps and writes `memory_probe.json` with the peak VRAM,
+the reserved VRAM, the resolution, the frame count and the seconds per step.
+If the probe does not fit on the card, the real run would die at some random
+later step instead.
+
 ## Measuring results
 
 ```bash
@@ -135,13 +207,45 @@ Retrieval accuracy is the one to watch: a CLIP score can be high for a clip
 that matches every prompt equally, and a loss-based gap can look flat even
 when the model understands the caption.
 
+## Benchmarking
+
+```bash
+# the 480p suite: six prompts, fixed seeds
+python3 -m honey_vision.benchmark --preset wan-1.3b-t2v --suite standard --seeds 0,1,2
+
+# vertical 9:16
+python3 -m honey_vision.benchmark --preset wan-1.3b-portrait --suite portrait --seeds 0,1
+
+# the cinematic suite in the register of The Last Signal
+python3 -m honey_vision.benchmark --preset wan-1.3b-t2v --suite last_signal --seeds 0,1
+
+# the same suite with a fine-tune, compared against the baseline run
+python3 -m honey_vision.benchmark --preset wan-1.3b-t2v --suite standard \
+    --adapter honey_vision/checkpoints/lora/adapter \
+    --compare outputs/benchmark/baseline_standard_report.json
+```
+
+Every clip and its measurements are written the moment they exist, so a
+disconnected notebook loses nothing. The comparison is paired on
+(prompt, seed), so a difference is attributable to the adapter rather than to
+luck.
+
+The baseline run is validated before anything else is attempted:
+`validate_baseline` refuses to continue unless real clips exist on disk with
+frames in them. A fine-tune of a broken baseline is still broken, and the
+falling loss hides it.
+
 ## Notebooks
 
 | notebook | what it does |
 |---|---|
-| [`notebooks/honey_vision_infer_colab.ipynb`](notebooks/honey_vision_infer_colab.ipynb) | baseline inference on a free Colab T4: download, generate, measure |
-| [`notebooks/honey_vision_lora_colab.ipynb`](notebooks/honey_vision_lora_colab.ipynb) | LoRA fine-tune on your own videos, with before/after metrics |
+| [`notebooks/honey_vision_infer_colab.ipynb`](notebooks/honey_vision_infer_colab.ipynb) | baseline inference on a free Colab T4: preflight, download, smoke test, validate, benchmark |
+| [`notebooks/honey_vision_lora_colab.ipynb`](notebooks/honey_vision_lora_colab.ipynb) | baseline first, memory probe, then the LoRA run and the paired comparison |
 | [`notebooks/honey_vision_lora_kaggle.ipynb`](notebooks/honey_vision_lora_kaggle.ipynb) | the same on Kaggle, where the disk is big enough for the weights |
+
+The notebooks label their output: clips made before an adapter is applied are
+the **unmodified upstream model's** output, and clips made after are the
+**HONEY Vision fine-tune**. The two are never described as the same thing.
 
 ## Video Studio
 
@@ -153,6 +257,23 @@ failing.
 ```
 GET  /api/honey-vision/status   -> {"ready": false, "modelInstalled": false, ...}
 POST /api/honey-vision          -> { prompt, steps, guidance, seed } -> video/mp4
+```
+
+## The inference contract
+
+[`API.md`](API.md) describes the versioned interface HONEY Vision offers to
+whatever will call it: the request and response shapes, the limits, the
+error format, and the measurements every response carries.
+
+It is a **contract, not an integration**. The ETERNYX Universe, the ETERNYX
+Agent and NeverWritten are production platforms and nothing here touches
+them. What exists is the specification and a reference server
+(`python3 -m honey_vision.api`), so that when a platform is ready to call a
+video engine the call does not have to be re-invented.
+
+```bash
+python3 -m honey_vision.api --prompt "a lighthouse at night" --width 480 --height 848
+python3 -m honey_vision.api --host 0.0.0.0 --port 8765
 ```
 
 ## Honest limitations
@@ -171,6 +292,11 @@ POST /api/honey-vision          -> { prompt, steps, guidance, seed } -> video/mp
 * Published VBench numbers belong to the upstream model, not to a fine-tune
   of it. The numbers that matter for this project are the ones the harness
   produces after a fine-tune, and they are written next to the adapter.
+* **Nothing in this repository has yet run on a GPU.** Every path here has
+  been checked against the code, the tests and the contract, but the first
+  real Wan inference, the real VRAM numbers and the real clips come from a
+  Colab or Kaggle session. Until those exist, the claims are about the code,
+  not about the output.
 
 ## Tests
 
@@ -180,5 +306,6 @@ python3 -m unittest discover -s honey_vision/tests -t .
 
 The suite covers the parts that do not need a GPU: the registry and its
 licence metadata, the config presets, the LoRA target-module resolution, the
-dataset metadata round trip, the training objective maths and the quality
-metrics.
+dataset metadata round trip, the training objective maths, the quality
+metrics, the precision policy, the preflight checks, the download plan, the
+out-of-memory ladder, the benchmark comparison and the API contract.

@@ -6,6 +6,7 @@ import json
 import math
 import os
 import random
+import shutil
 import time
 from contextlib import nullcontext
 from pathlib import Path
@@ -114,14 +115,48 @@ class EMA:
             self.steps = 0
 
 
+def free_disk_gb(path: str | Path) -> float:
+    """Free space on the filesystem that holds `path`."""
+
+    probe = Path(path)
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    usage = shutil.disk_usage(probe)
+    return usage.free / 1e9
+
+
+def check_disk_headroom(path: str | Path, required_gb: float = 1.5) -> float:
+    """Refuse to write a checkpoint that would fill the disk.
+
+    A full disk once truncated a long-running decoder to a zero-byte file.
+    Raising here keeps the previous checkpoint intact and says why.
+    """
+
+    free = free_disk_gb(path)
+    if free < required_gb:
+        raise OSError(
+            f"only {free:.1f} GB free on the filesystem holding {path}; "
+            f"refusing to write a checkpoint that would fill the disk"
+        )
+    return free
+
+
 def save_checkpoint(
     path: str | Path,
     model: nn.Module,
     ema: EMA | None = None,
-    optimizer: torch.optim.Optimizer | None = None,
+    optimizer: torch.optim.AdamW | None = None,
     step: int = 0,
     config: dict | None = None,
 ) -> None:
+    """Write a checkpoint atomically.
+
+    The write goes to a temporary file in the same directory and is renamed
+    into place. A crash or a full disk during the write therefore leaves the
+    *previous* checkpoint intact instead of replacing it with a truncated
+    file — which is exactly how a long CPU run lost its decoder once.
+    """
+
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -133,7 +168,18 @@ def save_checkpoint(
         payload["ema"] = ema.state_dict()
     if optimizer is not None:
         payload["optimizer"] = optimizer.state_dict()
-    torch.save(payload, path)
+
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        check_disk_headroom(path)
+        torch.save(payload, temporary)
+        os.replace(temporary, path)
+    except OSError as error:
+        temporary.unlink(missing_ok=True)
+        raise OSError(
+            f"could not write the checkpoint to {path} "
+            f"({free_disk_gb(path):.1f} GB free): {error}"
+        ) from error
 
 
 def load_checkpoint(

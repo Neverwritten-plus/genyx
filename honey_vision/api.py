@@ -1,0 +1,354 @@
+"""The inference interface HONEY Vision exposes to other systems.
+
+This module defines a **contract**, not an integration. The ETERNYX Universe,
+the ETERNYX Agent and NeverWritten are production platforms, and nothing here
+touches them. What this file does is pin down the request and response shapes
+so that, when a platform is ready to call a video engine, the call does not
+have to be re-invented.
+
+The contract is versioned (`v1`), the error format is uniform, and every
+response carries the measurements that were taken while the clip was made —
+the resource numbers are part of the answer, not an afterthought.
+
+See `API.md` for the wire format.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+API_VERSION = "v1"
+
+#: The limits the contract guarantees. A request outside them is rejected
+#: with a clear error rather than being silently clamped.
+LIMITS = {
+    "prompt_max_chars": 2000,
+    "width_min": 64,
+    "width_max": 1920,
+    "height_min": 64,
+    "height_max": 1920,
+    "width_multiple": 16,
+    "height_multiple": 16,
+    "frames_min": 5,
+    "frames_max": 121,
+    "steps_min": 4,
+    "steps_max": 100,
+    "guidance_min": 1.0,
+    "guidance_max": 15.0,
+}
+
+
+@dataclass
+class VideoRequest:
+    """A text-to-video request.
+
+    Defaults match the 480p preset so a minimal request is a sensible one.
+    """
+
+    prompt: str
+    negative_prompt: str = ""
+    width: int = 832
+    height: int = 480
+    num_frames: int = 49
+    steps: int = 30
+    guidance: float = 5.0
+    seed: int = 0
+    fps: int = 16
+    preset: str = "wan-1.3b-t2v"
+    adapter: str | None = None
+    #: Set to false to skip the metrics; they need CLIP and cost a little time.
+    measure: bool = True
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class VideoResponse:
+    """The answer to a request."""
+
+    request_id: str
+    status: str  # queued | running | completed | failed
+    version: str = API_VERSION
+    created_at: float = field(default_factory=time.time)
+    video_path: str | None = None
+    video_bytes: int | None = None
+    mime_type: str = "video/mp4"
+    seed: int = 0
+    prompt: str = ""
+    model: str = ""
+    adapter: str = ""
+    measurements: dict = field(default_factory=dict)
+    error: str | None = None
+    attribution: str = (
+        "Generated with HONEY Vision, which fine-tunes the pretrained open-weight "
+        "video foundation Wan2.1 (Alibaba, Apache-2.0)."
+    )
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+    def to_json(self) -> str:
+        return json.dumps(self.as_dict(), indent=2)
+
+
+class RequestError(ValueError):
+    """A request that cannot be served, with a machine-readable reason."""
+
+    def __init__(self, message: str, field_name: str = "", status: int = 400):
+        super().__init__(message)
+        self.field_name = field_name
+        self.status = status
+
+    def as_dict(self) -> dict:
+        return {
+            "error": str(self),
+            "field": self.field_name,
+            "status": self.status,
+        }
+
+
+def validate(request: VideoRequest) -> VideoRequest:
+    """Check a request against the contract, or explain why it cannot be served."""
+
+    prompt = (request.prompt or "").strip()
+    if not prompt:
+        raise RequestError("a prompt is required", "prompt")
+    if len(prompt) > LIMITS["prompt_max_chars"]:
+        raise RequestError(
+            f"the prompt is longer than {LIMITS['prompt_max_chars']} characters",
+            "prompt",
+        )
+
+    for name in ("width", "height"):
+        value = getattr(request, name)
+        if value < LIMITS[f"{name}_min"] or value > LIMITS[f"{name}_max"]:
+            raise RequestError(
+                f"{name} must be between {LIMITS[f'{name}_min']} and {LIMITS[f'{name}_max']}",
+                name,
+            )
+        if value % LIMITS[f"{name}_multiple"]:
+            raise RequestError(
+                f"{name} must be a multiple of {LIMITS[f'{name}_multiple']}",
+                name,
+            )
+
+    if not (LIMITS["frames_min"] <= request.num_frames <= LIMITS["frames_max"]):
+        raise RequestError(
+            f"num_frames must be between {LIMITS['frames_min']} and {LIMITS['frames_max']}",
+            "num_frames",
+        )
+    if not (LIMITS["steps_min"] <= request.steps <= LIMITS["steps_max"]):
+        raise RequestError(
+            f"steps must be between {LIMITS['steps_min']} and {LIMITS['steps_max']}",
+            "steps",
+        )
+    if not (LIMITS["guidance_min"] <= request.guidance <= LIMITS["guidance_max"]):
+        raise RequestError(
+            f"guidance must be between {LIMITS['guidance_min']} and {LIMITS['guidance_max']}",
+            "guidance",
+        )
+
+    request.prompt = prompt
+    return request
+
+
+def new_request_id() -> str:
+    return uuid.uuid4().hex[:16]
+
+
+def run(request: VideoRequest, device: str = "cuda") -> VideoResponse:
+    """Serve a request: validate it, generate the clip, measure it.
+
+    This is the reference implementation of the contract. It is blocking,
+    because a free GPU session generates a clip in minutes and a queue would
+    add state without adding value.
+    """
+
+    request_id = new_request_id()
+    try:
+        validate(request)
+    except RequestError as error:
+        return VideoResponse(
+            request_id=request_id,
+            status="failed",
+            prompt=(request.prompt or "")[:200],
+            error=str(error),
+        )
+
+    from .config import get_config
+    from .pipeline import (
+        build_pipeline,
+        generate_with_recovery,
+        load_lora_adapter,
+        save_result,
+    )
+
+    output_dir = Path("honey_vision/outputs/api")
+    try:
+        config = get_config(request.preset)
+        config.height = request.height
+        config.width = request.width
+        config.num_frames = request.num_frames
+        config.fps = request.fps
+        config.num_inference_steps = request.steps
+        config.guidance_scale = request.guidance
+        config.seed = request.seed
+
+        pipe = build_pipeline(config, device=device)
+        if request.adapter:
+            load_lora_adapter(pipe, request.adapter)
+
+        frames, report = generate_with_recovery(
+            pipe,
+            config,
+            request.prompt,
+            build_pipe=lambda cfg: build_pipeline(cfg, device=device),
+            negative_prompt=request.negative_prompt,
+            seed=request.seed,
+            device=device,
+        )
+
+        written, report_path = save_result(
+            output_dir / f"{request_id}.mp4",
+            frames,
+            report,
+            fps=request.fps,
+            report_path=output_dir / f"{request_id}.json",
+        )
+
+        measurements = report.as_dict()
+        if request.measure:
+            from .evaluate import clip_score, ClipScorer
+
+            scorer = ClipScorer(device=device)
+            measurements["clip_score"] = clip_score(scorer, frames, request.prompt)
+
+        return VideoResponse(
+            request_id=request_id,
+            status="completed",
+            video_path=str(written),
+            video_bytes=written.stat().st_size,
+            seed=request.seed,
+            prompt=request.prompt,
+            model=config.repo_id,
+            adapter=request.adapter or "",
+            measurements=measurements,
+        )
+    except Exception as error:  # noqa: BLE001 - the contract reports failures
+        return VideoResponse(
+            request_id=request_id,
+            status="failed",
+            prompt=(request.prompt or "")[:200],
+            error=str(error),
+        )
+
+
+def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> None:
+    """A small reference server exposing the contract over HTTP.
+
+    It exists so the contract can be exercised end to end before any
+    production platform is pointed at it. Nothing here is a recommendation
+    about how ETERNYX or NeverWritten should integrate.
+    """
+
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, status: int, payload: dict, content_type="application/json"):
+            body = json.dumps(payload, indent=2).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):  # noqa: N802 - the http.server API
+            if self.path.rstrip("/") in ("/health", f"/{API_VERSION}/health"):
+                self._send(
+                    200,
+                    {
+                        "status": "ok",
+                        "version": API_VERSION,
+                        "limits": LIMITS,
+                    },
+                )
+                return
+            self._send(404, {"error": "not found"})
+
+        def do_POST(self):  # noqa: N802 - the http.server API
+            if self.path.rstrip("/") != f"/{API_VERSION}/videos":
+                self._send(404, {"error": "not found"})
+                return
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length)
+            try:
+                payload = json.loads(raw or b"{}")
+            except json.JSONDecodeError:
+                self._send(400, RequestError("the body is not valid JSON").as_dict())
+                return
+
+            known = {field.name for field in VideoRequest.__dataclass_fields__.values()}
+            unknown = set(payload) - known
+            if unknown:
+                self._send(
+                    400,
+                    RequestError(
+                        f"unknown fields: {', '.join(sorted(unknown))}", "", 400
+                    ).as_dict(),
+                )
+                return
+
+            request = VideoRequest(**payload)
+            response = run(request, device=device)
+            self._send(200 if response.status == "completed" else 500, response.as_dict())
+
+        def log_message(self, format, *args):  # noqa: A002 - the http.server API
+            print(f"[honey-vision] {format % args}")
+
+    server = HTTPServer((host, port), Handler)
+    print(f"[honey-vision] serving {API_VERSION} on http://{host}:{port}")
+    server.serve_forever()
+
+
+def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="HONEY Vision inference server")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--device", default="cuda")
+    parser.add_argument("--prompt", default=None, help="generate one clip and exit")
+    parser.add_argument("--width", type=int, default=832)
+    parser.add_argument("--height", type=int, default=480)
+    parser.add_argument("--frames", type=int, default=49)
+    parser.add_argument("--steps", type=int, default=30)
+    parser.add_argument("--guidance", type=float, default=5.0)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--adapter", default=None)
+    args = parser.parse_args()
+
+    if args.prompt:
+        request = VideoRequest(
+            prompt=args.prompt,
+            width=args.width,
+            height=args.height,
+            num_frames=args.frames,
+            steps=args.steps,
+            guidance=args.guidance,
+            seed=args.seed,
+            adapter=args.adapter,
+        )
+        response = run(request, device=args.device)
+        print(response.to_json())
+        raise SystemExit(0 if response.status == "completed" else 1)
+
+    serve(args.host, args.port, args.device)
+
+
+if __name__ == "__main__":
+    main()
