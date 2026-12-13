@@ -1,0 +1,65 @@
+{
+  "quality": "cinematic",
+  "plan": {
+    "temporal": 0.35,
+    "sharpen": 0.45,
+    "contrast": 0.07,
+    "saturation": 0.04,
+    "warmth": 0.03,
+    "vignette": 0.12,
+    "grain": 0.0,
+    "upscale": 2
+  },
+  "raw": {
+    "motion": 13.168954884012539,
+    "sharpness": 3.928859980738893,
+    "temporal_consistency": 0.9671744474520286
+  },
+  "refined": {
+    "motion": 12.41249664252003,
+    "sharpness": 3.9885947752972033,
+    "temporal_consistency": 0.9690437161674101
+  },
+  "delta": {
+    "motion": -0.7564582414925098,
+    "sharpness": 0.05973479455831043,
+    "temporal_consistency": 0.0018692687153815113
+  },
+  "refined_upscaled": {
+    "motion": 12.451943330466747,
+    "sharpness": 2.2126588492977377,
+    "temporal_consistency": 0.9689537168790897
+  },
+  "note": "Sharpness and motion are measured per pixel, so the refined clip is compared with the raw clip after being downsampled back to the native resolution. The upscaled numbers are reported separately: they are lower by construction, because a picture spread over twice as many pixels has smaller gradients.",
+  "per_clip": [
+    {
+      "raw": {
+        "motion": 9.301843931277594,
+        "sharpness": 3.084702087908375,
+        "temporal_consistency": 0.9804642697175344
+      },
+      "refined": {
+        "motion": 8.572044332822164,
+        "sharpness": 3.1926489411568153,
+        "temporal_consistency": 0.9834182523190975
+      }
+    },
+    {
+      "raw": {
+        "motion": 17.036065836747486,
+        "sharpness": 4.773017873569411,
+        "temporal_consistency": 0.9538846251865228
+      },
+      "refined": {
+        "motion": 16.252948952217896,
+        "sharpness": 4.784540609437592,
+        "temporal_consistency": 0.9546691800157229
+      }
+    }
+  ],
+  "clips": [
+    "honey_vision/outputs/remote/baseline_standard_00_seed0.mp4",
+    "honey_vision/outputs/remote/baseline_standard_01_seed0.mp4"
+  ],
+  "note_on_clips": "These clips were measured where they were found. The Space that produced them is recorded in the report they came from."
+}

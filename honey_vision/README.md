@@ -271,6 +271,16 @@ little motion for a little sharpness and a little steadiness. A refinement
 that claimed to have added detail to a clip would be claiming something the
 numbers do not support.
 
+The measurement can be reproduced without a GPU at all, because it only
+needs clips that already exist:
+
+```bash
+python3 -m honey_vision.analyse \
+    --clips honey_vision/outputs/remote --refine cinematic --output honey_vision/reports
+```
+
+The report it writes is in `reports/refinement_cinematic.json`.
+
 ## Fine-tuning (LoRA)
 
 ```bash

@@ -396,6 +396,39 @@ def refine_and_measure(
     }
 
 
+def analyse_existing(
+    clips: str,
+    quality_name: str = "cinematic",
+    output_dir: str | Path = "honey_vision/outputs/remote",
+    device: str = "cpu",
+) -> dict:
+    """Measure clips that are already on disk.
+
+    The ZeroGPU quota is shared and often spent, and a run that cannot
+    reach a GPU should still be able to produce evidence about the second
+    pass. This measures clips that already exist, so the refinement pass
+    can be judged on real GPU output whenever there is any to judge.
+    """
+
+    paths = sorted(Path(clips).glob("*.mp4"))
+    if not paths:
+        raise ValueError(f"no clips found in {clips}")
+
+    refined = refine_and_measure(
+        paths,
+        [""] * len(paths),
+        quality_name,
+        output_dir=output_dir,
+        device=device,
+    )
+    refined["clips"] = [str(path) for path in paths]
+    refined["note_on_clips"] = (
+        "These clips were measured where they were found. The Space that "
+        "produced them is recorded in the report they came from."
+    )
+    return refined
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run a HONEY Vision suite on a free GPU Space")
     parser.add_argument("--space", default="upsampler/wan-2-2-5b-video")
@@ -420,7 +453,26 @@ def main() -> None:
         default="",
         help="animate this still frame instead of generating from the prompt alone",
     )
+    parser.add_argument(
+        "--analyse",
+        default="",
+        help="measure clips that are already on disk, without generating anything",
+    )
     args = parser.parse_args()
+
+    if args.analyse:
+        report = analyse_existing(
+            args.analyse,
+            quality_name=args.refine or "cinematic",
+            output_dir=args.output,
+            device=args.device,
+        )
+        print(f"[honey-vision] measured {len(report['per_clip'])} clips")
+        print(f"[honey-vision] refinement {report['quality']}: "
+              f"motion {report['delta']['motion']:+.2f}, "
+              f"sharpness {report['delta']['sharpness']:+.2f}, "
+              f"consistency {report['delta']['temporal_consistency']:+.4f}")
+        return
 
     seeds = [int(seed) for seed in args.seeds.split(",") if seed.strip()]
     report = run_suite(
