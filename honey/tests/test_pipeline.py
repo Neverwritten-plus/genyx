@@ -274,6 +274,29 @@ class TestMedia(unittest.TestCase):
                 decoded = sum(1 for _ in container.decode(stream))
             self.assertEqual(decoded, 6)
 
+    def test_a_long_clip_is_written_and_survives_the_flush(self):
+        """A clip of a real length must not fail on the way out.
+
+        The encoder was told one time base and the codec context another,
+        so the frames were resampled into a base the mux did not agree
+        with. That surfaced as "Invalid argument" when the clip was closed,
+        and only for clips long enough to flush more than one group of
+        packets, so a six-frame test never saw it.
+        """
+
+        import av
+
+        frames = np.full((49, 64, 64, 3), 120, dtype=np.uint8)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_video(Path(tmp) / "clip.mp4", frames, fps=16)
+            with av.open(str(path)) as container:
+                stream = container.streams.video[0]
+                times = [float(frame.time) for frame in container.decode(stream)]
+            self.assertEqual(len(times), 49)
+            # The frames are 16 per second apart, so the clip is three
+            # seconds long and not, say, half a second or an hour.
+            self.assertAlmostEqual(times[-1] - times[0], 48 / 16, places=2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -235,6 +235,40 @@ class TestUpstreamModel(unittest.TestCase):
                 self.assertTrue(model)
                 self.assertNotIn("honey", model.lower())
 
+    def test_a_space_that_takes_a_starting_frame_serves_an_image_to_video_model(self):
+        """The Space's arguments say which weights it loaded; its name does not.
+
+        A Space called "pro-Superb" that animates a still frame is an
+        image-to-video model whatever it is called.
+        """
+
+        endpoint = Endpoint(
+            api_name="generate_video",
+            fn_index=1,
+            params=[
+                {"id": 0, "type": "image", "label": "input image", "default": None},
+                {"id": 1, "type": "textbox", "label": "prompt", "default": ""},
+            ],
+        )
+
+        model = upstream_for("prashant-AI-ML/Wan-2.2-pro-Superb", endpoint)
+
+        self.assertIn("I2V-A14B", model)
+
+    def test_a_space_that_generates_from_a_prompt_alone_serves_a_text_to_video_model(self):
+        endpoint = Endpoint(
+            api_name="generate_video",
+            fn_index=1,
+            params=[
+                {"id": 0, "type": "textbox", "label": "prompt", "default": ""},
+                {"id": 1, "type": "slider", "label": "seed", "default": 0},
+            ],
+        )
+
+        model = upstream_for("upsampler/wan-2-2-5b-video", endpoint)
+
+        self.assertIn("TI2V", model)
+
 
 class TestQuotaAndTokens(unittest.TestCase):
     def test_a_quota_error_is_passed_on_rather_than_flattened(self):

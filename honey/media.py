@@ -8,6 +8,7 @@ actually supports.
 
 from __future__ import annotations
 
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -125,13 +126,23 @@ def write_video(
         stream.width = width
         stream.height = height
         stream.pix_fmt = "yuv420p"
-        stream.time_base = __import__("fractions").Fraction(1, fps)
+
+        # The time base has to be set on the codec context as well as on the
+        # stream. With only the stream set, PyAV leaves the codec's time base
+        # to be inferred, and the encoder then resamples the frame
+        # timestamps into a base it does not agree with. That shows up as
+        # "Invalid argument" when the clip is muxed, and only for clips long
+        # enough to flush more than one packet group, so it hides until
+        # somebody writes a real 49-frame clip.
+        time_base = Fraction(1, fps)
+        stream.time_base = time_base
+        stream.codec_context.time_base = time_base
 
         for index in range(frames.shape[0]):
             array = frames[index][:height, :width]
             frame = av.VideoFrame.from_ndarray(array, format="rgb24")
             frame.pts = index
-            frame.time_base = stream.time_base
+            frame.time_base = time_base
             for packet in stream.encode(frame):
                 container.mux(packet)
 

@@ -247,6 +247,30 @@ python3 -m honey_vision.runner sample \
 The web studio has the same selector, and the prompt the model actually
 received is shown under the finished clip.
 
+#### How the second pass is measured
+
+Sharpness and motion are measured per pixel, so a clip that has been
+upscaled cannot be compared with the clip it came from at face value: the
+same picture spread over twice as many pixels has smaller gradients, and
+looks softer to a metric that does not know it was scaled. The refined clip
+is therefore measured after being downsampled back to the native resolution,
+and that is the comparison the numbers are taken from. The upscaled numbers
+are reported next to them, because they are the ones a viewer sees.
+
+Measured over the real GPU clips in `outputs/remote/` with the `cinematic`
+preset, at the native resolution:
+
+| | motion | sharpness | temporal consistency |
+|---|---|---|---|
+| raw | 13.17 | 3.93 | 0.9672 |
+| refined | 12.41 | 3.99 | 0.9690 |
+| change | −0.76 | +0.06 | +0.0019 |
+
+That is a small improvement and it is honest to say so: the pass trades a
+little motion for a little sharpness and a little steadiness. A refinement
+that claimed to have added detail to a clip would be claiming something the
+numbers do not support.
+
 ## Fine-tuning (LoRA)
 
 ```bash

@@ -46,12 +46,21 @@ UPSTREAM_MODEL_I2V = "Wan-AI/Wan2.2-I2V-A14B-Diffusers"
 SPACe_HARDWARE = "NVIDIA A10G (24 GB, Hugging Face ZeroGPU)"
 
 
-def upstream_for(space_id: str) -> str:
+def upstream_for(space_id: str, endpoint=None) -> str:
     """Which open-weight model a Space is expected to serve.
 
     It is written into every report so the evidence never implies a
     HONEY-trained model.
+
+    The Space's own arguments are a better guide than its name: a Space
+    called "pro-Superb" that takes a starting frame is an image-to-video
+    model whatever it is called, and the name of a Space says nothing about
+    which weights it loaded.
     """
+
+    if endpoint is not None and getattr(endpoint, "requires_image", None):
+        if endpoint.requires_image():
+            return UPSTREAM_MODEL_I2V
 
     lowered = space_id.lower()
     if "openking" in lowered:
@@ -159,12 +168,8 @@ def run_suite(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    upstream = upstream_for(space_id)
-    model = model or upstream
-
     space = remote_space.describe(space_id)
     print(f"[honey-vision] space {space['host']} endpoints {space['endpoints']}")
-    print(f"[honey-vision] upstream weights {upstream}")
 
     endpoint = remote_space.find_endpoints(space_id)[api_name]
     if endpoint.requires_image() and not start_image:
@@ -172,6 +177,12 @@ def run_suite(
             f"{space_id} is an image-to-video Space: it needs a starting frame. "
             "Pass one with --start-image."
         )
+
+    # The Space's own arguments say which weights it serves, which its name
+    # does not.
+    upstream = upstream_for(space_id, endpoint)
+    model = model or upstream
+    print(f"[honey-vision] upstream weights {upstream}")
 
     uploaded = None
     if start_image:
@@ -300,13 +311,19 @@ def refine_and_measure(
     foundation model produced, not on synthetic ones. Both the raw and the
     refined numbers are reported so the effect of the pass is visible rather
     than asserted.
+
+    Sharpness and motion are measured per pixel, so a clip that has been
+    upscaled cannot be compared with the clip it came from at face value.
+    The refined clip is therefore also measured downsampled back to the
+    native resolution, and that is the comparison the deltas are taken
+    from; the upscaled numbers are reported alongside for the record.
     """
 
     from honey.media import write_video
 
     from .evaluate import motion_magnitude, sharpness, temporal_consistency_from_pixels
     from .quality import get_quality
-    from .refine import refine_clip
+    from .refine import refine_clip, upscale
 
     plan = get_quality(quality_name).plan
     output_dir = Path(output_dir)
@@ -327,8 +344,31 @@ def refine_and_measure(
             ),
         }
 
+    # The refined clip downsampled back to the size it came from. This is
+    # the only comparison in which the numbers mean the same thing.
+    def downsample(clip):
+        height, width = clip.shape[1], clip.shape[2]
+        if height == width and height % 2 == 0:
+            pass
+        target_height = raw_clips[0].shape[1]
+        target_width = raw_clips[0].shape[2]
+        if (height, width) == (target_height, target_width):
+            return clip
+        from PIL import Image
+
+        out = np.empty((clip.shape[0], target_height, target_width, 3), dtype=np.uint8)
+        for index in range(clip.shape[0]):
+            resized = Image.fromarray(clip[index]).resize(
+                (target_width, target_height), Image.LANCZOS
+            )
+            out[index] = np.asarray(resized, dtype=np.uint8)
+        return out
+
+    matched = [downsample(clip) for clip in refined_clips]
+
     raw_summary = summarise(raw_clips)
-    refined_summary = summarise(refined_clips)
+    refined_summary = summarise(matched)
+    upscaled_summary = summarise(refined_clips)
 
     return {
         "quality": quality_name,
@@ -338,19 +378,20 @@ def refine_and_measure(
         "delta": {
             key: refined_summary[key] - raw_summary[key] for key in raw_summary
         },
+        "refined_upscaled": upscaled_summary,
         "note": (
-            "Sharpness and motion are measured per pixel, so they are only "
-            "comparable between the raw and the refined clip at the same "
-            "resolution. The refined clip is upscaled, so its raw numbers are "
-            "lower by construction; the refined clip downsampled back to the "
-            "native size is the honest comparison."
+            "Sharpness and motion are measured per pixel, so the refined clip "
+            "is compared with the raw clip after being downsampled back to the "
+            "native resolution. The upscaled numbers are reported separately: "
+            "they are lower by construction, because a picture spread over "
+            "twice as many pixels has smaller gradients."
         ),
         "per_clip": [
             {
                 "raw": summarise([raw]),
                 "refined": summarise([refined]),
             }
-            for raw, refined in zip(raw_clips, refined_clips)
+            for raw, refined in zip(raw_clips, matched)
         ],
     }
 
