@@ -14,10 +14,21 @@ import { Textarea } from "@/components/ui/textarea";
 
 type Status = "idle" | "loading" | "done" | "error";
 
+interface TrainingStage {
+  running: boolean;
+  step: number;
+  loss: number | null;
+  elapsed?: number;
+}
+
 interface HoneyState {
   ready: boolean;
   vaeCheckpoint: boolean;
   diffusionCheckpoint: boolean;
+  training?: {
+    vae?: TrainingStage;
+    diffusion?: TrainingStage;
+  };
 }
 
 export function HoneyStudio() {
@@ -95,6 +106,20 @@ export function HoneyStudio() {
 
   const isLoading = status === "loading";
   const modelMissing = model !== null && !model.ready;
+  const training = model?.training;
+  const trainingRunning = Boolean(training?.vae?.running || training?.diffusion?.running);
+  const trainingLine = trainingRunning
+    ? [
+        training?.vae?.running
+          ? `the autoencoder is at step ${training.vae.step}`
+          : null,
+        training?.diffusion?.running
+          ? `the diffusion model is at step ${training.diffusion.step}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" and ")
+    : null;
 
   return (
     <div className="grid w-full max-w-5xl gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -170,14 +195,26 @@ export function HoneyStudio() {
           {modelMissing && (
             <Alert>
               <TriangleAlert className="size-4" />
-              <AlertTitle>Weights not found</AlertTitle>
+              <AlertTitle>
+                {trainingRunning ? "Still training" : "Weights not found"}
+              </AlertTitle>
               <AlertDescription>
-                {model.vaeCheckpoint
-                  ? "The diffusion checkpoint is missing."
-                  : "The autoencoder checkpoint is missing."}{" "}
-                Train the stages with the scripts in{" "}
-                <code className="font-mono text-xs">honey/</code>, then reload
-                this page.
+                {trainingRunning ? (
+                  <>
+                    HONEY is being trained on this machine right now
+                    {trainingLine ? ` — ${trainingLine}.` : "."} The clip can be
+                    sampled as soon as the stages finish.
+                  </>
+                ) : (
+                  <>
+                    {model.vaeCheckpoint
+                      ? "The diffusion checkpoint is missing."
+                      : "The autoencoder checkpoint is missing."}{" "}
+                    Train the stages with the scripts in{" "}
+                    <code className="font-mono text-xs">honey/</code>, then reload
+                    this page.
+                  </>
+                )}
               </AlertDescription>
             </Alert>
           )}

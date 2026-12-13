@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
+import { findServerRoot } from "@/lib/server-root";
 
 export const runtime = "nodejs";
 
-const PROJECT_ROOT = process.cwd();
+const PROJECT_ROOT = findServerRoot();
 
 /**
  * Reports whether a real GPU run has been accepted.

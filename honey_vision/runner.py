@@ -57,7 +57,13 @@ def load_image(source: str):
 
 
 def status() -> dict:
-    """Describe whether HONEY Vision can run here, and why not if it cannot."""
+    """Describe whether HONEY Vision can run here, and why not if it cannot.
+
+    There are two ways to get a clip. The local one needs a CUDA GPU and a
+    local copy of the foundation weights. The remote one hands the job to a
+    free GPU Space over HTTP, which needs neither, so it is reported as
+    well: a machine with no GPU is not a machine that cannot make video.
+    """
 
     model_dir = local_model_dir()
     installed = bool(model_dir) and Path(model_dir).exists()
@@ -80,12 +86,45 @@ def status() -> dict:
         "presets": sorted(PRESETS),
         "qualities": describe_qualities(),
         "defaultModel": get_config("wan-1.3b-t2v").repo_id,
+        "remote": remote_status(),
         "note": (
             "HONEY Vision runs a pretrained open-weight video foundation. "
-            "It needs a CUDA GPU and a local copy of the weights; see "
-            "honey_vision/README.md."
+            "It needs a CUDA GPU and a local copy of the weights to run "
+            "locally; without them it runs on a free GPU Space instead. "
+            "See honey_vision/README.md."
         ),
     }
+
+
+def remote_status() -> dict:
+    """Describe the free GPU path, and whether it can be reached right now.
+
+    The check is cheap: it asks the Space for its configuration. When the
+    shared ZeroGPU quota for this machine is used up, the Space says so in
+    its answer, and that is reported rather than hidden.
+    """
+
+    from .space_generate import DEFAULT_SPACE
+
+    result: dict[str, object] = {
+        "available": False,
+        "space": DEFAULT_SPACE,
+        "spaceId": DEFAULT_SPACE,
+        "hardware": "NVIDIA A10G (24 GB, Hugging Face ZeroGPU)",
+        "weights": "upstream open weights, unmodified",
+        "error": "",
+    }
+
+    try:
+        from . import remote_space
+
+        space = remote_space.describe(DEFAULT_SPACE)
+        result["available"] = True
+        result["space"] = space["host"]
+    except Exception as error:
+        result["error"] = str(error)[:400]
+
+    return result
 
 
 def sample(

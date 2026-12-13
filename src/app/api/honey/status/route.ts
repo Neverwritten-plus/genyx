@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { spawn } from "node:child_process";
+import { findServerRoot } from "@/lib/server-root";
 
 export const runtime = "nodejs";
 
-const PROJECT_ROOT = process.cwd();
+const PROJECT_ROOT = findServerRoot();
 
 /**
  * Reports whether the trained HONEY checkpoints are available locally.

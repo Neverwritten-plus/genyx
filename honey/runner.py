@@ -14,6 +14,7 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,38 @@ def resolve_unet() -> Path:
     return UNET_CANDIDATES[-1]
 
 
+def training_progress() -> dict:
+    """How far each training stage has got, read from its own log.
+
+    The stages write a JSON line every few steps. Reading the last one says
+    how far the run has got without asking the trainer, which is not running
+    while the web app is being served.
+    """
+
+    progress: dict[str, dict] = {}
+    now = time.time()
+    for stage, name in (("vae", "vae_train.jsonl"), ("diffusion", "diffusion_train.jsonl")):
+        path = PROJECT_ROOT / "honey" / "checkpoints" / name
+        entry: dict[str, object] = {"running": False, "step": 0, "loss": None}
+        if path.exists():
+            try:
+                lines = path.read_text().strip().splitlines()
+                if lines:
+                    last = json.loads(lines[-1])
+                    entry["step"] = int(last.get("step", 0))
+                    loss = last.get("loss")
+                    entry["loss"] = float(loss) if isinstance(loss, (int, float)) else None
+                    entry["elapsed"] = last.get("elapsed")
+                # A log that was touched moments ago belongs to a run that is
+                # still going on.
+                entry["running"] = (now - path.stat().st_mtime) < 120
+            except (OSError, ValueError):
+                pass
+        progress[stage] = entry
+
+    return progress
+
+
 def status() -> dict:
     """JSON-serialisable description of the local HONEY installation."""
 
@@ -45,6 +78,7 @@ def status() -> dict:
         "diffusionCheckpoint": unet_ready,
         "diffusionCheckpointPath": str(unet),
         "projectRoot": str(PROJECT_ROOT),
+        "training": training_progress(),
     }
 
 

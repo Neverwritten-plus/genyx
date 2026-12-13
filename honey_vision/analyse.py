@@ -48,8 +48,9 @@ def main() -> None:
     print(f"[honey-vision] measured {len(report['per_clip'])} clips")
     print(f"[honey-vision] report written to {path}")
     print(
-        f"[honey-vision] motion {report['delta']['motion']:+.2f}, "
+        f"[honey-vision] motion {report['delta']['motion']:+.3f}, "
         f"sharpness {report['delta']['sharpness']:+.2f}, "
+        f"flicker {report['delta']['flicker']:+.4f}, "
         f"consistency {report['delta']['temporal_consistency']:+.4f}"
     )
 

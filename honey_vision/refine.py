@@ -72,6 +72,38 @@ def _moving_average(values: np.ndarray, window: int) -> np.ndarray:
     return np.convolve(padded, kernel, mode="valid")
 
 
+def _box_blur(array: np.ndarray, radius: int = 1) -> np.ndarray:
+    """A separable box blur over the last two axes.
+
+    The blur runs over the two spatial axes whatever the array's shape, so
+    the same function serves the four-dimensional frames and the
+    two-dimensional map of where the picture is moving.
+    """
+
+    out = array
+    for axis in (-2, -1):
+        length = out.shape[axis]
+        indices = np.arange(length)
+        left = np.clip(indices - radius, 0, length - 1)
+        right = np.clip(indices + radius, 0, length - 1)
+        centre = out
+        out = (np.take(centre, left, axis=axis) + centre + np.take(centre, right, axis=axis)) / 3.0
+    return out
+
+
+def _local_motion(current: np.ndarray, neighbour: np.ndarray, radius: int = 2) -> np.ndarray:
+    """How much each part of the picture is moving, pixel by pixel.
+
+    The difference between two frames is blurred a little so that a single
+    noisy pixel does not read as motion. The result is a map the size of the
+    frame: large where something is actually moving and small where it is
+    not.
+    """
+
+    difference = np.abs(current - neighbour).mean(axis=-1)
+    return _box_blur(difference, radius=radius)
+
+
 def temporal_stabilize(
     frames: np.ndarray,
     strength: float = 0.4,
@@ -88,6 +120,15 @@ def temporal_stabilize(
     The second is per-frame noise. Each frame is pulled towards its
     neighbours, but only where the picture is not actually moving: a still
     frame is stabilised, a fast one is left alone.
+
+    Where "not moving" is decided matters more than it looks. Deciding it
+    from the average difference across the whole frame means a clip with a
+    small moving subject in a still background is treated as moving
+    everywhere, and a clip with a slow camera move is treated as still
+    everywhere. Either way the pass flattens real movement along with the
+    jitter. The decision is therefore made per pixel, from a blurred map of
+    where the picture actually changes, so the still parts of a frame are
+    smoothed and the moving parts are left alone.
 
     The frames are processed one at a time, so a long clip does not need a
     second full-size buffer.
@@ -110,23 +151,15 @@ def temporal_stabilize(
         current = array[index] - strength * residual[index]
         following = array[index + 1] - strength * residual[index + 1]
         neighbour = (previous + following) * 0.5
-        motion = float(np.mean(np.abs(neighbour - current)))
-        weight = strength * math.exp(-motion / max(motion_threshold, 1e-6))
+
+        # The weight is a map, not a number: a pixel that is moving is
+        # left as it is and a pixel that is still is pulled towards its
+        # neighbours.
+        motion = _local_motion(current, neighbour)
+        weight = strength * np.exp(-motion / max(motion_threshold, 1e-6))
+        weight = weight[:, :, None]
+
         out[index] = current + weight * (neighbour - current)
-    return out
-
-
-def _box_blur(array: np.ndarray, radius: int = 1) -> np.ndarray:
-    """A separable box blur over the two spatial axes."""
-
-    out = array
-    for axis in (1, 2):
-        length = out.shape[axis]
-        indices = np.arange(length)
-        left = np.clip(indices - radius, 0, length - 1)
-        right = np.clip(indices + radius, 0, length - 1)
-        centre = out
-        out = (np.take(centre, left, axis=axis) + centre + np.take(centre, right, axis=axis)) / 3.0
     return out
 
 
@@ -324,8 +357,12 @@ def refine_clip(frames: np.ndarray, plan: RefinePlan) -> np.ndarray:
                     plan.temporal, residual[index + 1]
                 )
                 neighbour = (previous + following) * 0.5
-                motion = float(np.mean(np.abs(neighbour - frame)))
-                weight = plan.temporal * math.exp(-motion / 12.0)
+                # The weight is a map and not a number, so the still parts
+                # of the frame are smoothed and the moving parts are left
+                # alone.
+                motion = _local_motion(frame, neighbour)
+                weight = plan.temporal * np.exp(-motion / 12.0)
+                weight = weight[:, :, None]
                 frame = frame + weight * (neighbour - frame)
 
         batch = frame[None, ...]

@@ -11,49 +11,65 @@
     "upscale": 2
   },
   "raw": {
-    "motion": 13.168954884012539,
+    "motion": 0.5568077812195757,
+    "motion_all_pixels": 13.168954884012539,
     "sharpness": 3.928859980738893,
+    "flicker": 0.002137105679139495,
     "temporal_consistency": 0.9671744474520286
   },
   "refined": {
-    "motion": 12.41249664252003,
-    "sharpness": 3.9885947752972033,
-    "temporal_consistency": 0.9690437161674101
+    "motion": 0.5498997186192278,
+    "motion_all_pixels": 13.117764717588823,
+    "sharpness": 3.977117268406615,
+    "flicker": 0.002118464792147279,
+    "temporal_consistency": 0.9634698685258627
   },
   "delta": {
-    "motion": -0.7564582414925098,
-    "sharpness": 0.05973479455831043,
-    "temporal_consistency": 0.0018692687153815113
+    "motion": -0.006908062600347931,
+    "motion_all_pixels": -0.051190166423715766,
+    "sharpness": 0.04825728766772208,
+    "flicker": -1.864088699221611e-05,
+    "temporal_consistency": -0.0037045789261659356
   },
   "refined_upscaled": {
-    "motion": 12.451943330466747,
-    "sharpness": 2.2126588492977377,
-    "temporal_consistency": 0.9689537168790897
+    "motion": 0.549404703075655,
+    "motion_all_pixels": 13.143199692169825,
+    "sharpness": 2.1194384645442574,
+    "flicker": 0.0021116130519658327,
+    "temporal_consistency": 0.9633611273020506
   },
-  "note": "Sharpness and motion are measured per pixel, so the refined clip is compared with the raw clip after being downsampled back to the native resolution. The upscaled numbers are reported separately: they are lower by construction, because a picture spread over twice as many pixels has smaller gradients.",
+  "note": "Sharpness and motion are measured per pixel, so the refined clip is compared with the raw clip after being downsampled back to the native resolution. The upscaled numbers are reported separately: they are lower by construction, because a picture spread over twice as many pixels has smaller gradients. Motion is measured over the pixels that genuinely change, and flicker over the pixels that never do, so that neither a grade nor a sharpen can move them.",
   "per_clip": [
     {
       "raw": {
-        "motion": 9.301843931277594,
+        "motion": 0.5336374615833898,
+        "motion_all_pixels": 9.301843931277594,
         "sharpness": 3.084702087908375,
+        "flicker": 0.00427421135827899,
         "temporal_consistency": 0.9804642697175344
       },
       "refined": {
-        "motion": 8.572044332822164,
-        "sharpness": 3.1926489411568153,
-        "temporal_consistency": 0.9834182523190975
+        "motion": 0.537050322522494,
+        "motion_all_pixels": 9.278760353724161,
+        "sharpness": 3.16177849866906,
+        "flicker": 0.004236929584294558,
+        "temporal_consistency": 0.9781722178061804
       }
     },
     {
       "raw": {
-        "motion": 17.036065836747486,
+        "motion": 0.5799781008557616,
+        "motion_all_pixels": 17.036065836747486,
         "sharpness": 4.773017873569411,
+        "flicker": 0.0,
         "temporal_consistency": 0.9538846251865228
       },
       "refined": {
-        "motion": 16.252948952217896,
-        "sharpness": 4.784540609437592,
-        "temporal_consistency": 0.9546691800157229
+        "motion": 0.5627491147159618,
+        "motion_all_pixels": 16.956769081453483,
+        "sharpness": 4.79245603814417,
+        "flicker": 0.0,
+        "temporal_consistency": 0.948767519245545
       }
     }
   ],

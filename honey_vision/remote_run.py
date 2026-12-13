@@ -153,17 +153,26 @@ def run_suite(
     tag: str = "baseline",
     refine_quality: str = "",
     start_image: str | Path | None = None,
+    prompts: list[str] | None = None,
 ) -> dict:
     """Generate one clip per prompt and seed on the Space, then measure them.
 
     `start_image` animates a still frame instead of generating from nothing,
     which is what an image-to-video Space is for.
+
+    `prompts` replaces the prompt suite, so a caller can ask for one exact
+    sentence instead of a whole suite of them.
     """
 
-    if suite not in PROMPT_SUITES:
-        raise KeyError(f"unknown suite {suite!r}; available: {sorted(PROMPT_SUITES)}")
+    if prompts:
+        prompts = [text for text in prompts if text.strip()]
+    if not prompts:
+        if suite not in PROMPT_SUITES:
+            raise KeyError(f"unknown suite {suite!r}; available: {sorted(PROMPT_SUITES)}")
+        prompts = PROMPT_SUITES[suite]
+    else:
+        suite = "custom"
 
-    prompts = PROMPT_SUITES[suite]
     seeds = seeds if seeds is not None else [0]
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -254,8 +263,11 @@ def run_suite(
             )
 
     clips = load_clips(clip_paths)
-    quality = score_clips(clips, [r["prompt"] for r in results], device=device)
-    for result, entry in zip(results, quality["per_clip"]):
+    try:
+        quality = score_clips(clips, [r["prompt"] for r in results], device=device)
+    except Exception as error:  # the clips are the evidence, the scores are not
+        quality = {"error": str(error), "per_clip": []}
+    for result, entry in zip(results, quality.get("per_clip", [])):
         result["metrics"] = entry
 
     report = {
@@ -321,7 +333,14 @@ def refine_and_measure(
 
     from honey.media import write_video
 
-    from .evaluate import motion_magnitude, sharpness, temporal_consistency_from_pixels
+    from .evaluate import (
+        flicker,
+        motion_magnitude,
+        moving_region_motion,
+        sharpness,
+        still_mask,
+        temporal_consistency_from_pixels,
+    )
     from .quality import get_quality
     from .refine import refine_clip, upscale
 
@@ -335,10 +354,18 @@ def refine_and_measure(
         refined_clips.append(refined)
         write_video(output_dir / f"{path.stem}_refined.mp4", refined, fps=16)
 
-    def summarise(clips):
+    # The still part of the picture is worked out once, from the raw clip,
+    # and then used for every measurement of that clip. A mask worked out
+    # separately for each version would compare two different sets of
+    # pixels, and the flicker numbers would mean nothing.
+    masks = [still_mask(clip) for clip in raw_clips]
+
+    def summarise(clips, clip_masks):
         return {
-            "motion": float(np.mean([motion_magnitude(c) for c in clips])),
+            "motion": float(np.mean([moving_region_motion(c) for c in clips])),
+            "motion_all_pixels": float(np.mean([motion_magnitude(c) for c in clips])),
             "sharpness": float(np.mean([sharpness(c) for c in clips])),
+            "flicker": float(np.mean([flicker(c, m) for c, m in zip(clips, clip_masks)])),
             "temporal_consistency": float(
                 np.mean([temporal_consistency_from_pixels(c) for c in clips])
             ),
@@ -347,12 +374,9 @@ def refine_and_measure(
     # The refined clip downsampled back to the size it came from. This is
     # the only comparison in which the numbers mean the same thing.
     def downsample(clip):
-        height, width = clip.shape[1], clip.shape[2]
-        if height == width and height % 2 == 0:
-            pass
         target_height = raw_clips[0].shape[1]
         target_width = raw_clips[0].shape[2]
-        if (height, width) == (target_height, target_width):
+        if (clip.shape[1], clip.shape[2]) == (target_height, target_width):
             return clip
         from PIL import Image
 
@@ -366,9 +390,20 @@ def refine_and_measure(
 
     matched = [downsample(clip) for clip in refined_clips]
 
-    raw_summary = summarise(raw_clips)
-    refined_summary = summarise(matched)
-    upscaled_summary = summarise(refined_clips)
+    # The upscaled clip has twice as many pixels, so the still mask has to
+    # grow with it for the flicker to be measured over the same area.
+    upscaled_masks = []
+    for mask in masks:
+        factor = refined_clips[0].shape[1] // max(mask.shape[0], 1)
+        upscaled_masks.append(
+            np.repeat(np.repeat(mask, factor, axis=0), factor, axis=1)
+            if factor > 1
+            else mask
+        )
+
+    raw_summary = summarise(raw_clips, masks)
+    refined_summary = summarise(matched, masks)
+    upscaled_summary = summarise(refined_clips, upscaled_masks)
 
     return {
         "quality": quality_name,
@@ -384,14 +419,17 @@ def refine_and_measure(
             "is compared with the raw clip after being downsampled back to the "
             "native resolution. The upscaled numbers are reported separately: "
             "they are lower by construction, because a picture spread over "
-            "twice as many pixels has smaller gradients."
+            "twice as many pixels has smaller gradients. Motion is measured "
+            "over the pixels that genuinely change, and flicker over the "
+            "pixels that never do, so that neither a grade nor a sharpen can "
+            "move them."
         ),
         "per_clip": [
             {
-                "raw": summarise([raw]),
-                "refined": summarise([refined]),
+                "raw": summarise([raw], [mask]),
+                "refined": summarise([refined], [mask]),
             }
-            for raw, refined in zip(raw_clips, matched)
+            for raw, refined, mask in zip(raw_clips, matched, masks)
         ],
     }
 
@@ -410,7 +448,9 @@ def analyse_existing(
     can be judged on real GPU output whenever there is any to judge.
     """
 
-    paths = sorted(Path(clips).glob("*.mp4"))
+    paths = sorted(
+        path for path in Path(clips).glob("*.mp4") if not path.stem.endswith("_refined")
+    )
     if not paths:
         raise ValueError(f"no clips found in {clips}")
 
@@ -458,6 +498,12 @@ def main() -> None:
         default="",
         help="measure clips that are already on disk, without generating anything",
     )
+    parser.add_argument(
+        "--prompt",
+        action="append",
+        default=[],
+        help="an exact prompt to send, instead of a whole suite",
+    )
     args = parser.parse_args()
 
     if args.analyse:
@@ -469,8 +515,9 @@ def main() -> None:
         )
         print(f"[honey-vision] measured {len(report['per_clip'])} clips")
         print(f"[honey-vision] refinement {report['quality']}: "
-              f"motion {report['delta']['motion']:+.2f}, "
+              f"motion {report['delta']['motion']:+.3f}, "
               f"sharpness {report['delta']['sharpness']:+.2f}, "
+              f"flicker {report['delta']['flicker']:+.4f}, "
               f"consistency {report['delta']['temporal_consistency']:+.4f}")
         return
 
@@ -490,15 +537,17 @@ def main() -> None:
         device=args.device,
         refine_quality=args.refine,
         start_image=args.start_image or None,
+        prompts=args.prompt or None,
     )
-    print(f"[honey-vision] mean CLIP score {report['quality']['mean_clip_score']:.4f}")
-    print(f"[honey-vision] retrieval {report['quality']['retrieval_accuracy']} "
-          f"(chance {report['quality']['chance_retrieval']})")
+    print(f"[honey-vision] mean CLIP score {report['quality'].get('mean_clip_score', 0.0):.4f}")
+    print(f"[honey-vision] retrieval {report['quality'].get('retrieval_accuracy', 'n/a')} "
+          f"(chance {report['quality'].get('chance_retrieval', 'n/a')})")
     if "refined" in report:
         refined = report["refined"]
         print(f"[honey-vision] refinement {refined['quality']}: "
-              f"motion {refined['delta']['motion']:+.2f}, "
+              f"motion {refined['delta']['motion']:+.3f}, "
               f"sharpness {refined['delta']['sharpness']:+.2f}, "
+              f"flicker {refined['delta']['flicker']:+.4f}, "
               f"consistency {refined['delta']['temporal_consistency']:+.4f}")
 
 

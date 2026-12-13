@@ -38,6 +38,14 @@ interface VisionState {
   defaultModel?: string;
   availableModels?: string[];
   qualities?: Record<string, QualityPreset>;
+  remote?: {
+    available: boolean;
+    space?: string;
+    spaceId?: string;
+    hardware?: string;
+    weights?: string;
+    error?: string;
+  };
   note?: string;
   error?: string;
 }
@@ -73,7 +81,9 @@ export function HoneyVisionStudio() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [model, setModel] = useState<VisionState | null>(null);
   const [usedPrompt, setUsedPrompt] = useState<string | null>(null);
+  const [usedWhere, setUsedWhere] = useState<string | null>(null);
   const [sourceImage, setSourceImage] = useState<string | null>(null);
+  const [backend, setBackend] = useState<"local" | "remote">("local");
   const fileInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -81,7 +91,13 @@ export function HoneyVisionStudio() {
     fetch("/api/honey-vision/status")
       .then((response) => response.json())
       .then((data: VisionState) => {
-        if (!cancelled) setModel(data);
+        if (cancelled) return;
+        setModel(data);
+        // A machine with no GPU is not a machine that cannot make video, so
+        // the free GPU path is chosen for it automatically.
+        if (!data.ready && (data.remote?.available ?? false)) {
+          setBackend("remote");
+        }
       })
       .catch(() => {
         if (!cancelled) {
@@ -127,7 +143,9 @@ export function HoneyVisionStudio() {
     setStatus("loading");
 
     try {
-      const response = await fetch("/api/honey-vision", {
+      const endpoint =
+        backend === "remote" ? "/api/honey-vision/space" : "/api/honey-vision";
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -147,7 +165,9 @@ export function HoneyVisionStudio() {
       }
 
       const effective = response.headers.get("X-Honey-Prompt");
-      setUsedPrompt(effective);
+      if (effective) setUsedPrompt(effective);
+      const where = response.headers.get("X-Honey-Where");
+      if (where) setUsedWhere(where);
 
       const blob = await response.blob();
       if (videoUrl) URL.revokeObjectURL(videoUrl);
@@ -160,10 +180,23 @@ export function HoneyVisionStudio() {
       setStatus("error");
       toast.error(message);
     }
-  }, [prompt, negativePrompt, quality, steps, guidance, seed, sourceImage, videoUrl]);
+  }, [
+    prompt,
+    negativePrompt,
+    quality,
+    steps,
+    guidance,
+    seed,
+    sourceImage,
+    videoUrl,
+    backend,
+  ]);
 
   const isLoading = status === "loading";
-  const unavailable = model !== null && !model.ready;
+  const localReady = model !== null && model.ready;
+  const remoteReady = model !== null && (model.remote?.available ?? false);
+  const unavailable = model !== null && !localReady && !remoteReady;
+  const canGenerate = backend === "remote" ? remoteReady : localReady;
 
   return (
     <div className="grid w-full max-w-5xl gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -244,6 +277,11 @@ export function HoneyVisionStudio() {
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {usedPrompt}
               </p>
+              {usedWhere && (
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                  Generated on {usedWhere}.
+                </p>
+              )}
             </div>
           )}
         </CardContent>
@@ -261,14 +299,42 @@ export function HoneyVisionStudio() {
           {unavailable && (
             <Alert>
               <TriangleAlert className="size-4" />
-              <AlertTitle>Not installed here</AlertTitle>
+              <AlertTitle>No video backend available</AlertTitle>
               <AlertDescription>
                 {model?.error ??
-                  (model?.cuda
-                    ? "The foundation weights are not installed on this machine. Set HONEY_VISION_MODEL_DIR to a local snapshot of Wan2.1-T2V-1.3B-Diffusers."
-                    : "HONEY Vision needs a CUDA GPU. Run the Colab or Kaggle notebook to generate clips on a free GPU, or use the HONEY model tab for CPU generation.")}
+                  "HONEY Vision needs either a CUDA GPU with the foundation weights installed, or a free GPU Space that is reachable from here. Neither is available right now."}
               </AlertDescription>
             </Alert>
+          )}
+
+          {!unavailable && (
+            <div className="space-y-2">
+              <Label htmlFor="vision-backend">Run on</Label>
+              <Select
+                value={backend}
+                onValueChange={(value) =>
+                  setBackend(value as "local" | "remote")
+                }
+                disabled={isLoading}
+              >
+                <SelectTrigger id="vision-backend">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="local" disabled={!localReady}>
+                    This machine {localReady ? "" : "(no GPU here)"}
+                  </SelectItem>
+                  <SelectItem value="remote" disabled={!remoteReady}>
+                    A free GPU {remoteReady ? "" : "(unreachable)"}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {backend === "remote"
+                  ? `The clip is generated on ${model?.remote?.space ?? "a free GPU Space"} and comes back to the browser. The weights are the upstream open ones, unmodified.`
+                  : "The foundation model runs locally on the GPU of this machine."}
+              </p>
+            </div>
           )}
 
           <div className="space-y-2">
@@ -437,7 +503,7 @@ export function HoneyVisionStudio() {
           <Button
             className="w-full"
             onClick={generate}
-            disabled={isLoading || unavailable}
+            disabled={isLoading || !canGenerate}
           >
             {isLoading ? (
               <>

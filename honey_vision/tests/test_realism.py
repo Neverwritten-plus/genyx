@@ -6,8 +6,11 @@ import unittest
 
 import numpy as np
 
+from honey_vision.evaluate import flicker as _flicker
 from honey_vision.evaluate import motion_magnitude as _motion
+from honey_vision.evaluate import moving_region_motion as _moving_region_motion
 from honey_vision.evaluate import sharpness as _sharpness
+from honey_vision.evaluate import still_mask as _still_mask
 from honey_vision.prompt import (
     choose_profile,
     default_negative_prompt,
@@ -118,6 +121,113 @@ class TestRefinement(unittest.TestCase):
         stabilised = temporal_stabilize(moving, 0.8)
 
         self.assertGreater(float(np.mean(np.abs(np.diff(stabilised, axis=0)))), 10.0)
+
+    def test_temporal_stabilisation_leaves_a_moving_part_of_the_frame_alone(self):
+        """A still background and a moving subject in the same frame.
+
+        The pass decides where the picture is moving from the difference
+        between the frames. When it decides that from the average over the
+        whole frame, a moving subject makes the whole frame look like it is
+        moving and the still background is never stabilised at all.
+        """
+
+        frames = np.zeros((6, 24, 24, 3), dtype=np.float32)
+        frames[:, :, :12, :] = 100.0  # a still background
+        for index in range(6):
+            frames[index, :, 12 + index, :] = 220.0  # a subject moving across
+
+        stabilised = temporal_stabilize(frames, 0.8)
+
+        # The still background has been smoothed.
+        background = float(np.mean(np.abs(np.diff(stabilised[:, :, :12, :], axis=0))))
+        # The moving subject is still moving.
+        subject = float(np.mean(np.abs(np.diff(stabilised, axis=0))))
+
+        self.assertLess(background, 1.0)
+        self.assertGreater(subject, 5.0)
+
+
+class TestTheMetricsThatCannotBeGamed(unittest.TestCase):
+    """A metric that a change of grade can move is not a measure of the picture."""
+
+    def test_motion_is_measured_over_the_pixels_that_move(self):
+        """A contrast boost does not make the subject move faster.
+
+        The plain motion number counts every pixel, so raising the
+        contrast raises it. This one looks only at the pixels that
+        genuinely change, and measures them on a common scale.
+        """
+
+        frames = np.stack(
+            [np.full((16, 16, 3), value, dtype=np.float32) for value in (0, 40, 80)]
+        )
+        brighter = np.clip(frames * 1.5, 0, 255)
+
+        plain_before = _motion(frames)
+        plain_after = _motion(brighter)
+        moving_before = _moving_region_motion(frames)
+        moving_after = _moving_region_motion(brighter)
+
+        self.assertGreater(plain_after, plain_before * 1.2)
+        self.assertAlmostEqual(moving_after, moving_before, delta=0.5)
+
+    def test_motion_survives_a_grade_on_a_clip_with_a_subject(self):
+        """The measurement still sees the subject move after a grade."""
+
+        frames = np.zeros((8, 24, 24, 3), dtype=np.float32)
+        frames[:, :, :, :] = 90.0
+        for index in range(8):
+            frames[index, :, 4 + index * 2, :] = 200.0
+
+        graded = np.clip(frames * 1.6 - 20.0, 0, 255)
+
+        before = _moving_region_motion(frames)
+        after = _moving_region_motion(graded)
+
+        self.assertGreater(before, 0.0)
+        self.assertAlmostEqual(after, before, delta=0.15 * before)
+
+    def test_flicker_is_measured_over_the_pixels_that_do_not_move(self):
+        """A sharpen must not read as a pulse.
+
+        The flicker number looks only at the pixels that stand still, so a
+        change that makes the whole picture noisier does not show up as
+        the picture flashing.
+        """
+
+        rng = np.random.default_rng(0)
+        frames = np.full((8, 24, 24, 3), 100.0, dtype=np.float32)
+        frames[:, 18:, :, :] = 200.0  # something that moves
+        frames += rng.normal(0.0, 3.0, frames.shape).astype(np.float32)
+        frames = np.clip(frames, 0, 255)
+
+        mask = _still_mask(frames)
+        noisy = frames.copy()
+        noisy += rng.normal(0.0, 6.0, noisy.shape).astype(np.float32)
+        noisy = np.clip(noisy, 0, 255)
+
+        self.assertGreater(_flicker(noisy, mask), _flicker(frames, mask) * 1.5)
+
+    def test_a_still_clip_has_no_flicker(self):
+        frames = np.full((8, 16, 16, 3), 100.0, dtype=np.float32)
+
+        self.assertAlmostEqual(_flicker(frames), 0.0, places=5)
+
+    def test_the_mask_says_where_the_scene_does_not_move(self):
+        frames = np.zeros((6, 16, 16, 3), dtype=np.float32)
+        frames[:, :, :8, :] = 100.0
+        for index in range(6):
+            frames[index, :, 8 + index, :] = 220.0
+
+        mask = _still_mask(frames)
+
+        # The still background is still.
+        self.assertTrue(mask[:, :8].all())
+        # The columns the subject passes through never settle, so none of
+        # them is reported as still.
+        self.assertFalse(mask[:, 8:14].any())
+        # The columns the subject never reaches never change at all.
+        self.assertTrue(mask[:, 14:].all())
 
     def test_sharpen_increases_the_edge(self):
         flat = np.full((1, 16, 16, 3), 100.0, dtype=np.float32)

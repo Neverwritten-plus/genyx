@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { spawn } from "node:child_process";
 import { readFile, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { findServerRoot } from "@/lib/server-root";
 
 export const runtime = "nodejs";
 export const maxDuration = 900;
 
-const PROJECT_ROOT = process.cwd();
+const PROJECT_ROOT = findServerRoot();
 const OUTPUT_DIR = path.join(PROJECT_ROOT, "honey_vision", "outputs");
 
 /** The largest starting frame that is accepted, as base64 characters. */

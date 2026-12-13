@@ -46,6 +46,124 @@ def motion_magnitude(frames: np.ndarray) -> float:
     return total / (frames.shape[0] - 1)
 
 
+def _standardise(frames: np.ndarray) -> np.ndarray:
+    """Put a clip on a common scale so that grade cannot move the numbers.
+
+    Every frame of the clip is centred on the clip's mean and divided by the
+    clip's standard deviation. A change of contrast or exposure scales the
+    whole clip, and after this it is the same clip again, so a metric built
+    on top of it cannot be moved by the colourist alone. What is left is the
+    change from one frame to the next, which is what the picture is about.
+    """
+
+    array = frames.astype(np.float32)
+    deviation = float(array.std())
+    if deviation < 1e-6:
+        return np.zeros_like(array)
+    return (array - float(array.mean())) / deviation
+
+
+def _blur(array: np.ndarray, radius: int = 2) -> np.ndarray:
+    """A small box blur over the last two axes."""
+
+    out = array
+    for axis in (-2, -1):
+        length = out.shape[axis]
+        indices = np.arange(length)
+        left = np.clip(indices - radius, 0, length - 1)
+        right = np.clip(indices + radius, 0, length - 1)
+        centre = out
+        out = (np.take(centre, left, axis=axis) + centre + np.take(centre, right, axis=axis)) / 3.0
+    return out
+
+
+def moving_region_motion(frames: np.ndarray, threshold: float = 6.0) -> float:
+    """How much the parts of the picture that move actually move.
+
+    The plain motion number counts every pixel, so a change in contrast or
+    a sharpen makes it rise even though nothing moved. This one first
+    finds the pixels that genuinely change from frame to frame and then
+    measures the change only there, which is the part of the picture the
+    viewer reads as movement. The size of the change is measured on a
+    standardised copy of the clip, so a grade cannot inflate it.
+
+    A clip where nothing moves scores zero, which is the honest answer.
+    """
+
+    if frames.shape[0] < 2:
+        return 0.0
+
+    scaled = _standardise(frames)
+    total = 0.0
+    count = 0
+    for index in range(frames.shape[0] - 1):
+        raw = np.abs(
+            frames[index + 1].astype(np.float32) - frames[index].astype(np.float32)
+        ).mean(axis=-1)
+        moving = raw > threshold
+        if moving.any():
+            difference = np.abs(scaled[index + 1] - scaled[index]).mean(axis=-1)
+            total += float(difference[moving].sum())
+            count += int(moving.sum())
+        del raw, moving
+
+    if count == 0:
+        return 0.0
+    return total / count
+
+
+def still_mask(frames: np.ndarray, threshold: float = 6.0) -> np.ndarray:
+    """The pixels of a clip that stand still.
+
+    A pixel is still when it never strays far from its own average over
+    the clip. The mask is computed once and then used for every clip in a
+    comparison, because a mask computed separately for each clip would
+    compare two different sets of pixels and mean nothing.
+    """
+
+    if frames.shape[0] == 0:
+        return np.zeros((0, 0), dtype=bool)
+
+    luma = frames.astype(np.float32).mean(axis=-1)
+    average = luma.mean(axis=0)
+    deviation = np.abs(luma - average[None, ...])
+    return deviation.max(axis=0) <= threshold
+
+
+def flicker(frames: np.ndarray, mask: np.ndarray | None = None) -> float:
+    """How much the still parts of the picture pulse.
+
+    A flicker is not the whole frame changing: it is a region that should
+    be sitting still pulsing in brightness, which the eye reads as cheap
+    footage even when the subject is moving nicely. This finds the pixels
+    that never really change and measures how much they jump around.
+
+    The brightness is measured on a blurred copy of the picture, because
+    fine grain and sensor noise are not flicker: they are a texture the
+    viewer expects to see. It is also measured on a standardised copy, so
+    that a grade which changes the contrast of the whole clip cannot make
+    this number move.
+
+    The mask is passed in rather than worked out here, so that a clip and
+    the same clip after a second pass are measured over the same pixels.
+    Lower is better, and a clip with no flicker scores zero. The number is
+    a fraction of the clip's own contrast.
+    """
+
+    if frames.shape[0] < 2:
+        return 0.0
+
+    if mask is None:
+        mask = still_mask(frames)
+    if mask.shape != frames.shape[1:3] or not mask.any():
+        return 0.0
+
+    scaled = _standardise(frames)
+    luma = scaled.mean(axis=-1)
+    steps = np.abs(np.diff(_blur(luma, radius=2), axis=0))
+    return float(steps[:, mask].mean())
+
+
 def sharpness(frames: np.ndarray) -> float:
     """Mean gradient magnitude. Higher means crisper edges."""
 
