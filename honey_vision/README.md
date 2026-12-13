@@ -396,6 +396,17 @@ Two details make this work against Spaces that were not written for it:
   mode is on, and the automatic LoRA trigger is off, so the clip is the
   upstream model and nothing else.
 
+The Space's own limits are respected too. A dropdown publishes the values it
+accepts, so a request for 25 frames per second against a Space that offers
+16, 32, 64 and 128 becomes the nearest one it offers rather than a
+rejection. A slider is clamped to its own range. Without this a Space
+rejects the run with a message about the *value*, which says nothing about
+the fact that the argument order was right and the value was not.
+
+An image-to-video Space is told so before it is asked to work: it needs a
+starting frame, and the run says that rather than letting the Space answer
+"Please upload an input image".
+
 Every report records the upstream weights the Space serves. A clip from a
 public Space is evidence about Wan, never about a HONEY-trained model, and
 the report says so.

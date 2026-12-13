@@ -145,14 +145,86 @@ class Endpoint:
 
         return [str(p.get("label") or "").strip().lower() for p in self.params]
 
+    def choices_of(self, index: int) -> list:
+        """The values a Space allows for one of its arguments.
+
+        A dropdown publishes the list it accepts. A value that is not on
+        that list is rejected by the Space with a message about the value
+        rather than about the plan, which is a confusing way to be told
+        that the argument order was right and the value was not.
+        """
+
+        param = self.params[index] if index < len(self.params) else {}
+        raw = param.get("choices") or []
+        allowed = []
+        for item in raw:
+            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                allowed.append(item[1])
+            else:
+                allowed.append(item)
+        return allowed
+
+    def _fit(self, index: int, value):
+        """Snap a value to what the Space will actually accept.
+
+        A value on the Space's list is kept as it is. A value that is not
+        on the list is snapped to the nearest one that is, so a request for
+        25 frames per second becomes the 32 the Space offers rather than
+        being rejected outright.
+        """
+
+        param = self.params[index] if index < len(self.params) else {}
+        allowed = self.choices_of(index)
+
+        if allowed:
+            if value in allowed:
+                return value
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                return param.get("default")
+            nearest = min(
+                allowed,
+                key=lambda choice: abs(float(choice) - number)
+                if isinstance(choice, (int, float))
+                else float("inf"),
+            )
+            return nearest
+
+        minimum = param.get("minimum")
+        maximum = param.get("maximum")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if isinstance(minimum, (int, float)) and value < minimum:
+                return minimum
+            if isinstance(maximum, (int, float)) and value > maximum:
+                return maximum
+        return value
+
+    def requires_image(self) -> bool:
+        """Whether the Space needs a starting frame.
+
+        An image-to-video Space takes a still frame and animates it. If it
+        is asked to work from a prompt alone it answers "Please upload an
+        input image", which says nothing about the fact that the Space is an
+        image-to-video one to begin with.
+        """
+
+        for label in self.labels():
+            if "image" not in label:
+                continue
+            if "optional" in label:
+                continue
+            return True
+        return False
+
     def plan(self, values: dict) -> list:
         """Build the positional argument list from a mapping of intent.
 
         Gradio takes a Space's arguments by position, and every Space lays
         them out differently. Rather than hard-coding one order per Space,
         the labels the Space itself publishes are matched against the
-        intents below: a Space that calls its slider "Inference Steps" and
-        one that calls it "Steps" are both understood.
+        intents below: a Space that calls its slider "Steps" and one that
+        calls it "Inference Steps" are both understood.
 
         An argument the caller did not ask for is left at the Space's own
         default, so a Space that has an extra option is never given a
@@ -173,6 +245,8 @@ class Endpoint:
                 ("guidance scale", "guidance"),
                 ("guidance", "guidance"),
                 ("cfg", "guidance"),
+                ("video fluidity", "fps"),
+                ("frames per second", "fps"),
                 ("duration", "duration"),
                 ("randomize", "randomize"),
                 ("safe mode", "safe_mode"),
@@ -191,7 +265,7 @@ class Endpoint:
 
         out: list = []
         used: set[str] = set()
-        for label, kind in zip(self.labels(), self.params):
+        for index, (label, kind) in enumerate(zip(self.labels(), self.params)):
             value = kind.get("default")
             for needle, intent in intents:
                 if needle not in label:
@@ -202,7 +276,7 @@ class Endpoint:
                 if intent in used and intent not in REPEATABLE:
                     continue
                 if intent in values:
-                    value = values[intent]
+                    value = self._fit(index, values[intent])
                     used.add(intent)
                 break
             out.append(value)
@@ -273,6 +347,7 @@ def find_endpoints(space_id: str) -> dict[str, Endpoint]:
                     "minimum": props.get("minimum"),
                     "maximum": props.get("maximum"),
                     "step": props.get("step"),
+                    "choices": props.get("choices"),
                 }
             )
         endpoints[api_name] = Endpoint(

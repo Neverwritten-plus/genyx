@@ -167,6 +167,12 @@ def run_suite(
     print(f"[honey-vision] upstream weights {upstream}")
 
     endpoint = remote_space.find_endpoints(space_id)[api_name]
+    if endpoint.requires_image() and not start_image:
+        raise ValueError(
+            f"{space_id} is an image-to-video Space: it needs a starting frame. "
+            "Pass one with --start-image."
+        )
+
     uploaded = None
     if start_image:
         uploaded = remote_space.upload_file(space_id, str(start_image))

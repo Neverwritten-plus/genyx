@@ -42,16 +42,15 @@ class TestSpaceHost(unittest.TestCase):
 
 
 class TestLabelDrivenPlan(unittest.TestCase):
-    def _endpoint(self, labels, defaults=None):
+    def _endpoint(self, labels, defaults=None, choices=None):
         defaults = defaults or [None] * len(labels)
-        return Endpoint(
-            api_name="generate_video",
-            fn_index=1,
-            params=[
-                {"id": index, "type": "textbox", "label": label, "default": default}
-                for index, (label, default) in enumerate(zip(labels, defaults))
-            ],
-        )
+        params = []
+        for index, (label, default) in enumerate(zip(labels, defaults)):
+            param = {"id": index, "type": "textbox", "label": label, "default": default}
+            if choices and choices[index]:
+                param["choices"] = choices[index]
+            params.append(param)
+        return Endpoint(api_name="generate_video", fn_index=1, params=params)
 
     def test_the_arguments_go_where_the_labels_say(self):
         endpoint = self._endpoint(
@@ -138,6 +137,91 @@ class TestLabelDrivenPlan(unittest.TestCase):
 
         self.assertEqual(values[1], 3.5)
         self.assertEqual(values[2], 3.5)
+
+
+class TestTheSpacesOwnLimits(unittest.TestCase):
+    """A Space publishes the values it accepts, and they are respected.
+
+    A Space that offers "video fluidity" as a dropdown of 16, 32, 64 and 128
+    frames per second rejects a request for 25 outright, and it does so with
+    a message about the value rather than about the plan. Snapping the value
+    to the nearest one the Space offers turns a confusing failure into a
+    clip.
+    """
+
+    def _endpoint(self):
+        return Endpoint(
+            api_name="generate_video",
+            fn_index=1,
+            params=[
+                {
+                    "id": 0,
+                    "type": "dropdown",
+                    "label": "Video Fluidity (Frames per Second)",
+                    "default": 16,
+                    "choices": [["16", 16], ["32", 32], ["64", 64], ["128", 128]],
+                },
+                {
+                    "id": 1,
+                    "type": "slider",
+                    "label": "Duration (seconds)",
+                    "default": 3.5,
+                    "minimum": 0.5,
+                    "maximum": 10.0,
+                },
+            ],
+        )
+
+    def test_a_value_the_space_does_not_offer_is_snapped_to_the_nearest_one(self):
+        values = build_values(self._endpoint(), {"fps": 25})
+
+        self.assertIn(values[0], (16, 32, 64, 128))
+
+    def test_a_value_the_space_offers_is_left_alone(self):
+        values = build_values(self._endpoint(), {"fps": 64})
+
+        self.assertEqual(values[0], 64)
+
+    def test_a_slider_is_clamped_to_its_own_range(self):
+        values = build_values(self._endpoint(), {"duration": 30.0})
+
+        self.assertEqual(values[1], 10.0)
+
+    def test_the_fluidity_dropdown_is_not_mistaken_for_a_frame_count(self):
+        """The label says "frames per second", which is not a frame count."""
+
+        values = build_values(self._endpoint(), {"frames": 25})
+
+        self.assertNotEqual(values[0], 25)
+
+
+class TestSpacesThatNeedAStartingFrame(unittest.TestCase):
+    """An image-to-video Space says so before it is asked to work."""
+
+    def _endpoint(self, labels):
+        return Endpoint(
+            api_name="generate_video",
+            fn_index=1,
+            params=[
+                {"id": index, "type": "image", "label": label, "default": None}
+                for index, label in enumerate(labels)
+            ],
+        )
+
+    def test_a_space_that_needs_an_image_says_so(self):
+        endpoint = self._endpoint(["input image", "prompt"])
+
+        self.assertTrue(endpoint.requires_image())
+
+    def test_an_optional_image_does_not_count(self):
+        endpoint = self._endpoint(["input image (optional)", "prompt"])
+
+        self.assertFalse(endpoint.requires_image())
+
+    def test_a_space_with_no_image_at_all_does_not_count(self):
+        endpoint = self._endpoint(["prompt", "seed"])
+
+        self.assertFalse(endpoint.requires_image())
 
 
 class TestUpstreamModel(unittest.TestCase):
