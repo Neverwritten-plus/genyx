@@ -112,6 +112,8 @@ def sample_latents(
     steps: int = 50,
     seed: int = 0,
     uncond_context: torch.Tensor | None = None,
+    init_latents: torch.Tensor | None = None,
+    strength: float = 1.0,
 ) -> torch.Tensor:
     """Run the reverse diffusion process with classifier-free guidance."""
 
@@ -125,7 +127,37 @@ def sample_latents(
         steps=steps,
         progress=True,
         uncond_context=uncond_context,
+        init_latents=init_latents,
+        strength=strength,
     )
+
+
+def image_to_latents(
+    image_path: str | Path,
+    vae: VideoVAE,
+    device: torch.device,
+    resolution: int,
+    frames: int,
+) -> torch.Tensor:
+    """Encode a still frame into a latent clip of that frame.
+
+    The frame is repeated across the clip so the latent carries no motion;
+    the sampler is what puts the motion in. The image is resized to the
+    model's training resolution rather than being cropped, so the whole
+    frame survives even when the aspect ratio does not match.
+    """
+
+    from PIL import Image
+
+    image = Image.open(image_path).convert("RGB")
+    image = image.resize((resolution, resolution), Image.LANCZOS)
+    array = np.asarray(image, dtype=np.float32) / 127.5 - 1.0
+    tensor = torch.from_numpy(array).permute(2, 0, 1)  # (3, H, W)
+    clip = tensor.unsqueeze(0).unsqueeze(2).repeat(1, 1, frames, 1, 1)
+    clip = clip.to(device)
+    with torch.no_grad():
+        latents = vae.encode(clip)
+    return latents.float()
 
 
 def checkpoint_config(path: str | Path) -> Config | None:
@@ -168,6 +200,17 @@ def main() -> None:
         type=int,
         default=1,
         help="Lanczos upscale factor applied to the decoded frames",
+    )
+    parser.add_argument(
+        "--start-image",
+        default=None,
+        help="a still frame the clip starts from (image-to-video)",
+    )
+    parser.add_argument(
+        "--strength",
+        type=float,
+        default=0.7,
+        help="with --start-image, how much of the frame may change (0..1)",
     )
     parser.add_argument("--no-ema", action="store_true", help="use raw weights, not EMA")
     args = parser.parse_args()
@@ -226,16 +269,31 @@ def main() -> None:
         f"[honey] sampling {args.prompt!r} ({args.steps} steps, cfg {args.guidance}, "
         f"{video_frames} frames at {args.fps} fps)"
     )
+    shape = latent_shape(cfg, args.batch, video_frames)
+    init_latents = None
+    if args.start_image:
+        init_latents = image_to_latents(
+            args.start_image, vae, device, cfg.data.resolution, video_frames
+        )
+        if init_latents.shape[0] == 1 and args.batch > 1:
+            init_latents = init_latents.repeat(args.batch, 1, 1, 1, 1)
+        print(
+            f"[honey] starting from {args.start_image} "
+            f"(strength {args.strength:.2f})"
+        )
+
     latents = sample_latents(
         unet,
         diffusion,
         context,
-        latent_shape(cfg, args.batch, video_frames),
+        shape,
         device,
         guidance=args.guidance,
         steps=args.steps,
         seed=args.seed,
         uncond_context=text_encoder.null_embedding.to(device),
+        init_latents=init_latents,
+        strength=args.strength,
     )
 
     with torch.no_grad():

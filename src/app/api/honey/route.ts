@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { spawn } from "node:child_process";
-import { readFile, rm, stat } from "node:fs/promises";
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { findServerRoot } from "@/lib/server-root";
 
@@ -25,6 +25,8 @@ export async function POST(request: Request) {
     scale?: number;
     dialogue?: string;
     segments?: number;
+    image?: string;
+    strength?: number;
   };
 
   try {
@@ -46,11 +48,30 @@ export async function POST(request: Request) {
   const scale = Math.min(Math.max(Number(body.scale) || 4, 1), 8);
   const dialogue = (body.dialogue ?? "").trim();
   const segments = Math.min(Math.max(Number(body.segments) || 1, 1), 6);
+  const strength = Math.min(Math.max(Number(body.strength) || 0.7, 0.05), 1);
+  const image = (body.image ?? "").trim();
 
-  const outputPath = path.join(
-    OUTPUT_DIR,
-    `api_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.mp4`,
-  );
+  const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const outputPath = path.join(OUTPUT_DIR, `api_${stamp}.mp4`);
+  const imagePath = image ? path.join(OUTPUT_DIR, `api_${stamp}_input.png`) : "";
+
+  if (image) {
+    try {
+      const payload = stripDataUrl(image);
+      if (!payload || payload.length > 6 * 1024 * 1024) {
+        return NextResponse.json(
+          { error: "The image is too large. Use one under 4 MB." },
+          { status: 400 },
+        );
+      }
+      await writeFile(imagePath, Buffer.from(payload, "base64"));
+    } catch {
+      return NextResponse.json(
+        { error: "The uploaded frame could not be read." },
+        { status: 400 },
+      );
+    }
+  }
 
   try {
     await runSampler({
@@ -64,11 +85,16 @@ export async function POST(request: Request) {
       scale,
       dialogue,
       segments,
+      startImage: image ? imagePath : null,
+      strength,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Sampling failed.";
+    if (imagePath) await rm(imagePath, { force: true }).catch(() => undefined);
     return NextResponse.json({ error: message }, { status: 500 });
   }
+
+  if (imagePath) await rm(imagePath, { force: true }).catch(() => undefined);
 
   try {
     const [buffer, info] = await Promise.all([
@@ -139,6 +165,8 @@ function runSampler({
   scale,
   dialogue,
   segments,
+  startImage,
+  strength,
 }: {
   prompt: string;
   outputPath: string;
@@ -150,6 +178,8 @@ function runSampler({
   scale: number;
   dialogue: string;
   segments: number;
+  startImage: string | null;
+  strength: number;
 }): Promise<void> {
   return new Promise((resolve, reject) => {
     const args = [
@@ -178,6 +208,10 @@ function runSampler({
 
     if (dialogue) {
       args.push("--dialogue", dialogue);
+    }
+
+    if (startImage) {
+      args.push("--start-image", startImage, "--strength", String(strength));
     }
 
     const child = spawn(
@@ -215,4 +249,15 @@ function runSampler({
       }
     });
   });
+}
+
+/**
+ * Turns a data URL into the base64 payload.
+ *
+ * The studio sends the frame inline so there is no second request and no
+ * temporary upload endpoint; the prefix is dropped here.
+ */
+function stripDataUrl(value: string): string {
+  const marker = value.indexOf("base64,");
+  return marker >= 0 ? value.slice(marker + "base64,".length) : value;
 }

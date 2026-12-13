@@ -177,9 +177,9 @@ export function HoneyVisionStudio() {
           steps,
           guidance,
           seed,
-          // HONEY Core is conditioned on the prompt alone, so a frame is not
-          // sent to it: it has no way to take one.
-          image: backend === "core" ? "" : (sourceImage ?? ""),
+          // Both HONEY Core and the free-GPU path accept a start frame; the
+          // local model animates it from its own VAE latent.
+          image: sourceImage ?? "",
           token: backend === "remote" ? token : "",
           ...(backend === "core" ? { frames: 24, fps: 12, scale: 4 } : {}),
         }),

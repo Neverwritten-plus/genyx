@@ -296,6 +296,27 @@ Lanczos upscale to the decoded frames. The model decodes at 64x64, and the
 upscale only makes that resolution presentable — it adds no detail that the
 model did not produce.
 
+### Image to video
+
+```bash
+python3 -m honey.sample --prompt "a face turning toward the camera" \
+    --start-image frame.png --strength 0.5
+```
+
+The frame is encoded by the same VAE the model was trained with, repeated
+across the clip, noised forward to `--strength` of the schedule and denoised
+from there. The clip therefore *starts* as the given frame and the prompt
+moves it, rather than starting from noise and hoping the prompt lands on it.
+
+`--strength` is how much of the frame may change: low keeps it close to the
+upload, high lets the prompt take over. The start frame is resized to the
+training resolution rather than cropped, so the whole picture survives.
+
+This is the same conditioning the sampler uses for text-to-video; the only
+difference is where the reverse process begins. It is not a separate model,
+and it does not promise identity preservation over a long clip — that needs
+reference conditioning the architecture does not have yet.
+
 ## Long clips
 
 A diffusion model holds a few seconds in its head, not half a minute. A

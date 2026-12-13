@@ -152,6 +152,8 @@ def _sampler_command(
     scale: int,
     vae: Path,
     unet: Path,
+    start_image: Path | None = None,
+    strength: float = 0.7,
 ) -> list[str]:
     """The command line the sampler is run with."""
 
@@ -182,6 +184,14 @@ def _sampler_command(
         "--unet",
         str(unet),
     ]
+
+    if start_image is not None:
+        cmd += [
+            "--start-image",
+            str(start_image),
+            "--strength",
+            str(strength),
+        ]
 
     if frames is not None:
         cmd += ["--frames", str(frames)]
@@ -231,6 +241,8 @@ def _sample_long(
     segments: int,
     dialogue: str | None,
     timeout: float,
+    start_image: Path | None = None,
+    strength: float = 0.7,
 ) -> Path:
     """Build a long clip from several segments and measure the joins.
 
@@ -265,6 +277,11 @@ def _sample_long(
                 scale,
                 vae,
                 unet,
+                # The start frame opens the clip; later segments continue
+                # from the motion the first one established, so only the
+                # first segment is anchored to the image.
+                start_image=start_image if index == 0 else None,
+                strength=strength,
             )
             piece = _run_sampler(cmd, piece_path, timeout)
             decoded, _ = honey_audio.decode_video(piece)
@@ -321,6 +338,8 @@ def sample(
     dialogue: str | None = None,
     segments: int = 1,
     timeout: float = 1800.0,
+    start_image: Path | None = None,
+    strength: float = 0.7,
 ) -> Path:
     """Run a text-to-video sample and return the written video path.
 
@@ -355,10 +374,24 @@ def sample(
             segments=segments,
             dialogue=dialogue,
             timeout=timeout,
+            start_image=start_image,
+            strength=strength,
         )
 
     cmd = _sampler_command(
-        prompt, output, steps, guidance, seed, device, frames, fps, scale, vae, unet
+        prompt,
+        output,
+        steps,
+        guidance,
+        seed,
+        device,
+        frames,
+        fps,
+        scale,
+        vae,
+        unet,
+        start_image=start_image,
+        strength=strength,
     )
     output = _run_sampler(cmd, output, timeout)
 
@@ -416,6 +449,17 @@ def main() -> None:
     sample_parser.add_argument("--fps", type=int, default=8)
     sample_parser.add_argument("--scale", type=int, default=1)
     sample_parser.add_argument(
+        "--start-image",
+        default=None,
+        help="a still frame the clip starts from (image-to-video)",
+    )
+    sample_parser.add_argument(
+        "--strength",
+        type=float,
+        default=0.7,
+        help="with --start-image, how much of the frame may change (0..1)",
+    )
+    sample_parser.add_argument(
         "--dialogue",
         default=None,
         help="a line of dialogue to speak over the clip",
@@ -445,6 +489,8 @@ def main() -> None:
         scale=args.scale,
         dialogue=args.dialogue,
         segments=args.segments,
+        start_image=Path(args.start_image) if args.start_image else None,
+        strength=args.strength,
     )
     print(path)
 

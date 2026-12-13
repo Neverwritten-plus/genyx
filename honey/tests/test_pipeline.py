@@ -243,6 +243,71 @@ class TestDiffusion(unittest.TestCase):
         )
         self.assertEqual(out.shape, (1, 4, 2, 8, 8))
 
+    def test_a_start_latent_is_kept_at_low_strength(self):
+        # With a model that predicts zero noise, the sampler returns its
+        # input almost unchanged; at low strength that input is the start
+        # frame, so the clip begins as the image rather than as noise.
+        class ZeroModel:
+            def __call__(self, x, t, context):
+                return torch.zeros_like(x)
+
+        start = torch.full((1, 4, 2, 8, 8), 0.5)
+        out = self.diffusion.ddim_sample(
+            ZeroModel(),
+            (1, 4, 2, 8, 8),
+            torch.device("cpu"),
+            context=None,
+            steps=10,
+            init_latents=start,
+            strength=0.2,
+        )
+        self.assertEqual(out.shape, start.shape)
+        self.assertLess(float((out - start).abs().mean()), 0.25)
+
+    def test_a_start_latent_of_the_wrong_shape_is_refused(self):
+        class ZeroModel:
+            def __call__(self, x, t, context):
+                return torch.zeros_like(x)
+
+        with self.assertRaises(ValueError):
+            self.diffusion.ddim_sample(
+                ZeroModel(),
+                (1, 4, 2, 8, 8),
+                torch.device("cpu"),
+                steps=4,
+                init_latents=torch.zeros(1, 4, 2, 4, 4),
+                strength=0.5,
+            )
+
+    def test_strength_changes_how_far_the_clip_moves(self):
+        # The start latent survives more at low strength than at high.
+        class ZeroModel:
+            def __call__(self, x, t, context):
+                return torch.zeros_like(x)
+
+        start = torch.full((1, 4, 2, 8, 8), 0.5)
+        torch.manual_seed(0)
+        low = self.diffusion.ddim_sample(
+            ZeroModel(),
+            (1, 4, 2, 8, 8),
+            torch.device("cpu"),
+            steps=10,
+            init_latents=start,
+            strength=0.1,
+        )
+        torch.manual_seed(0)
+        high = self.diffusion.ddim_sample(
+            ZeroModel(),
+            (1, 4, 2, 8, 8),
+            torch.device("cpu"),
+            steps=10,
+            init_latents=start,
+            strength=0.9,
+        )
+        low_distance = float((low - start).abs().mean())
+        high_distance = float((high - start).abs().mean())
+        self.assertGreater(high_distance, low_distance)
+
     def test_guidance_moves_the_prediction(self):
         class Model:
             def __call__(self, x, t, context):

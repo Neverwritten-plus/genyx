@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   Clapperboard,
@@ -8,11 +8,13 @@ import {
   Download,
   ExternalLink,
   Film,
+  ImagePlus,
   Loader2,
   Play,
   Sparkles,
   TriangleAlert,
   Wand2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -104,6 +106,21 @@ export function HoneyStudio() {
   const [speech, setSpeech] = useState<{ seconds: number; note: string } | null>(
     null,
   );
+  const [sourceImage, setSourceImage] = useState<string | null>(null);
+  const [strength, setStrength] = useState(0.7);
+  const fileInput = useRef<HTMLInputElement | null>(null);
+
+  const pickImage = useCallback((file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("That file is not an image.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setSourceImage(String(reader.result));
+    reader.onerror = () => toast.error("The image could not be read.");
+    reader.readAsDataURL(file);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -156,6 +173,8 @@ export function HoneyStudio() {
           fps,
           dialogue: dialogue.trim(),
           segments,
+          image: sourceImage ?? "",
+          strength,
         }),
       });
 
@@ -184,7 +203,18 @@ export function HoneyStudio() {
       setStatus("error");
       toast.error(message);
     }
-  }, [prompt, steps, guidance, seed, duration, videoUrl, dialogue, segments]);
+  }, [
+    prompt,
+    steps,
+    guidance,
+    seed,
+    duration,
+    videoUrl,
+    dialogue,
+    segments,
+    sourceImage,
+    strength,
+  ]);
 
   const isLoading = status === "loading";
   const modelMissing = model !== null && !model.ready;
@@ -414,6 +444,76 @@ export function HoneyStudio() {
         </div>
 
         <div className="space-y-2">
+          <FieldLabel htmlFor="honey-image">Start from an image (optional)</FieldLabel>
+          {sourceImage ? (
+            <div className="relative overflow-hidden rounded-xl border border-border/60">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={sourceImage}
+                alt="The frame the clip will start from"
+                className="max-h-40 w-full object-contain"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                className="absolute right-2 top-2"
+                onClick={() => {
+                  setSourceImage(null);
+                  if (fileInput.current) fileInput.current.value = "";
+                }}
+                disabled={isLoading}
+                aria-label="Remove the image"
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-24 w-full border-dashed text-muted-foreground hover:border-primary/50 hover:bg-primary/5 hover:text-foreground"
+              onClick={() => fileInput.current?.click()}
+              disabled={isLoading}
+            >
+              <span className="flex flex-col items-center gap-1.5">
+                <ImagePlus className="size-5" />
+                <span className="text-sm font-medium">Upload a frame</span>
+                <span className="text-xs">PNG or JPG · optional</span>
+              </span>
+            </Button>
+          )}
+          <input
+            ref={fileInput}
+            id="honey-image"
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(event) => pickImage(event.target.files?.[0])}
+          />
+          {sourceImage && (
+            <div className="space-y-3 pt-1">
+              <FieldLabel htmlFor="honey-strength" value={strength.toFixed(2)}>
+                How much it may change
+              </FieldLabel>
+              <Slider
+                id="honey-strength"
+                min={0.2}
+                max={0.95}
+                step={0.05}
+                value={[strength]}
+                onValueChange={([value]) => setStrength(value)}
+                disabled={isLoading}
+              />
+              <p className="text-xs text-muted-foreground">
+                Low keeps the frame close to the upload; high lets the prompt
+                move it further.
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2">
           <FieldLabel htmlFor="honey-dialogue">Dialogue (optional)</FieldLabel>
           <Textarea
             id="honey-dialogue"
@@ -534,7 +634,7 @@ export function HoneyStudio() {
           ) : (
             <>
               <Play className="size-4" />
-              Generate video
+              {sourceImage ? "Animate the image" : "Generate video"}
             </>
           )}
         </Button>

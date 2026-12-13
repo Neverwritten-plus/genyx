@@ -108,13 +108,37 @@ class GaussianDiffusion:
         progress: bool = False,
         callback=None,
         uncond_context: torch.Tensor | None = None,
+        init_latents: torch.Tensor | None = None,
+        strength: float = 1.0,
     ) -> torch.Tensor:
-        """DDIM sampler with classifier-free guidance."""
+        """DDIM sampler with classifier-free guidance.
+
+        With `init_latents`, the sampler starts from that latent instead of
+        pure noise: it is noised forward to `strength` of the schedule and
+        denoised from there. That is the image-to-video path — the clip
+        begins as the given frame and the prompt moves it — and `strength`
+        is how much of the frame is allowed to change (0 keeps it, 1
+        ignores it).
+        """
 
         total = self.timesteps
         steps = steps or total
         times = torch.linspace(total - 1, 0, steps).long().to(device)
-        x = torch.randn(shape, device=device)
+
+        if init_latents is not None:
+            if tuple(init_latents.shape) != tuple(shape):
+                raise ValueError(
+                    f"init_latents has shape {tuple(init_latents.shape)}, "
+                    f"expected {tuple(shape)}"
+                )
+            strength = min(max(float(strength), 0.0), 1.0)
+            t_start = int(round(strength * (total - 1)))
+            times = times[times <= t_start]
+            if times.numel() < 2:
+                times = torch.tensor([t_start, 0], dtype=torch.long, device=device)
+            x = self.q_sample(init_latents, times[0].repeat(shape[0]))
+        else:
+            x = torch.randn(shape, device=device)
 
         iterator = range(len(times) - 1)
         if progress:
