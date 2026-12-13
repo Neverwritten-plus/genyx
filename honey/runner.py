@@ -140,29 +140,20 @@ def status() -> dict:
     }
 
 
-def sample(
+def _sampler_command(
     prompt: str,
     output: Path,
-    steps: int = 50,
-    guidance: float = 3.0,
-    seed: int = 0,
-    device: str = "auto",
-    vae: Path | None = None,
-    unet: Path | None = None,
-    frames: int | None = None,
-    fps: int = 8,
-    scale: int = 1,
-    dialogue: str | None = None,
-    timeout: float = 1800.0,
-) -> Path:
-    """Run a text-to-video sample and return the written video path."""
-
-    output = Path(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    if vae is None:
-        vae = default_vae()
-    if unet is None:
-        unet = resolve_unet()
+    steps: int,
+    guidance: float,
+    seed: int,
+    device: str,
+    frames: int | None,
+    fps: int,
+    scale: int,
+    vae: Path,
+    unet: Path,
+) -> list[str]:
+    """The command line the sampler is run with."""
 
     cmd = [
         sys.executable,
@@ -195,6 +186,11 @@ def sample(
     if frames is not None:
         cmd += ["--frames", str(frames)]
 
+    return cmd
+
+
+def _run_sampler(cmd: list[str], output: Path, timeout: float) -> Path:
+    """Run the sampler and return the file it wrote."""
 
     result = subprocess.run(
         cmd,
@@ -216,6 +212,155 @@ def sample(
         if not candidates:
             raise RuntimeError("HONEY reported success but wrote no video file.")
         output = candidates[0]
+
+    return output
+
+
+def _sample_long(
+    prompt: str,
+    output: Path,
+    steps: int,
+    guidance: float,
+    seed: int,
+    device: str,
+    vae: Path,
+    unet: Path,
+    frames: int | None,
+    fps: int,
+    scale: int,
+    segments: int,
+    dialogue: str | None,
+    timeout: float,
+) -> Path:
+    """Build a long clip from several segments and measure the joins.
+
+    Each segment is sampled on its own seed, the segments are dissolved
+    into each other, and the frame difference across every join is
+    compared with the frame difference inside the clip. The result and
+    the measurement are written next to the video.
+    """
+
+    import tempfile
+
+    from . import audio as honey_audio
+    from .longform import continuity_report, plan_segments, stitch_segments
+    from .media import write_video
+
+    segment_frames = frames or 32
+    plan = plan_segments(segment_frames * segments, segment_frames)
+
+    pieces: list = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for index in range(plan.segment_count):
+            piece_path = Path(tmp) / f"segment_{index}.mp4"
+            cmd = _sampler_command(
+                prompt,
+                piece_path,
+                steps,
+                guidance,
+                seed + index,
+                device,
+                segment_frames,
+                fps,
+                scale,
+                vae,
+                unet,
+            )
+            piece = _run_sampler(cmd, piece_path, timeout)
+            decoded, _ = honey_audio.decode_video(piece)
+            pieces.append(decoded)
+
+        stitched = stitch_segments(pieces, plan.blend_frames)
+        report = continuity_report(stitched, plan.seam_indices)
+        write_video(output, stitched, fps=fps)
+
+    # The stitched clip is gated like any other: it must decode, it must
+    # not be blank, and it must move.
+    gate_report = gates.validate_video(
+        output,
+        frames=None,
+        fps=fps,
+        size=expected_size(unet, scale),
+    )
+    if not gate_report.passed:
+        raise RuntimeError(
+            f"HONEY wrote a video that failed the quality gate: {gate_report.summary()}"
+        )
+    try:
+        output.with_suffix(".gate.json").write_text(json.dumps(gate_report.as_dict(), indent=1))
+    except OSError:
+        pass
+
+    try:
+        output.with_suffix(".continuity.json").write_text(json.dumps(report, indent=1))
+    except OSError:
+        pass
+
+    if dialogue and dialogue.strip():
+        voice_report = honey_audio.add_dialogue(output, dialogue, output, fps=fps)
+        try:
+            output.with_suffix(".voice.json").write_text(json.dumps(voice_report, indent=1))
+        except OSError:
+            pass
+
+    return output
+
+
+def sample(
+    prompt: str,
+    output: Path,
+    steps: int = 50,
+    guidance: float = 3.0,
+    seed: int = 0,
+    device: str = "auto",
+    vae: Path | None = None,
+    unet: Path | None = None,
+    frames: int | None = None,
+    fps: int = 8,
+    scale: int = 1,
+    dialogue: str | None = None,
+    segments: int = 1,
+    timeout: float = 1800.0,
+) -> Path:
+    """Run a text-to-video sample and return the written video path.
+
+    With `segments` above one, the clip is built from several independent
+    segments that are dissolved into each other, and the frame
+    difference across each join is measured against the frame
+    difference inside the clip. The measurement is written next to the
+    video; a seam that does not look like the rest of the clip is
+    reported as a seam.
+    """
+
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if vae is None:
+        vae = default_vae()
+    if unet is None:
+        unet = resolve_unet()
+
+    if segments > 1:
+        return _sample_long(
+            prompt=prompt,
+            output=output,
+            steps=steps,
+            guidance=guidance,
+            seed=seed,
+            device=device,
+            vae=vae,
+            unet=unet,
+            frames=frames,
+            fps=fps,
+            scale=scale,
+            segments=segments,
+            dialogue=dialogue,
+            timeout=timeout,
+        )
+
+    cmd = _sampler_command(
+        prompt, output, steps, guidance, seed, device, frames, fps, scale, vae, unet
+    )
+    output = _run_sampler(cmd, output, timeout)
 
     # The file is checked before it is handed on. A clip that decodes into
     # the wrong number of frames, or that does not move at all, was not
@@ -275,6 +420,12 @@ def main() -> None:
         default=None,
         help="a line of dialogue to speak over the clip",
     )
+    sample_parser.add_argument(
+        "--segments",
+        type=int,
+        default=1,
+        help="build the clip from this many segments, dissolved together",
+    )
 
     args = parser.parse_args()
 
@@ -293,6 +444,7 @@ def main() -> None:
         fps=args.fps,
         scale=args.scale,
         dialogue=args.dialogue,
+        segments=args.segments,
     )
     print(path)
 

@@ -267,6 +267,29 @@ Lanczos upscale to the decoded frames. The model decodes at 64x64, and the
 upscale only makes that resolution presentable — it adds no detail that the
 model did not produce.
 
+## Long clips
+
+A diffusion model holds a few seconds in its head, not half a minute. A
+long clip is therefore built from segments, and the join between them is
+measured rather than assumed:
+
+```bash
+python3 -m honey.runner sample --prompt "a basketball player dunking" \
+  --output honey/samples/long.mp4 --segments 4 --frames 32
+```
+
+Each segment is sampled on its own seed, the segments are dissolved into
+each other over a few frames, and the frame difference across every seam
+is compared with the frame difference inside the clip. The measurement is
+written next to the video as `long.continuity.json`: a seam that moves
+like the rest of the clip is continuous, and one that moves several times
+harder is a visible cut. The studio has a Segments control that runs the
+same path.
+
+What this is not: it is not reference-frame propagation. The segments are
+generated independently and the dissolve hides the difference rather than
+removing it.
+
 ## Dialogue, audio and lip-sync
 
 A clip can carry a spoken line:

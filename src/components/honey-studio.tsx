@@ -37,6 +37,7 @@ export function HoneyStudio() {
   const [guidance, setGuidance] = useState(3);
   const [seed, setSeed] = useState(0);
   const [duration, setDuration] = useState(3);
+  const [segments, setSegments] = useState(1);
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
@@ -98,6 +99,7 @@ export function HoneyStudio() {
           frames,
           fps,
           dialogue: dialogue.trim(),
+          segments,
         }),
       });
 
@@ -125,7 +127,7 @@ export function HoneyStudio() {
       setStatus("error");
       toast.error(message);
     }
-  }, [prompt, steps, guidance, seed, duration, videoUrl, dialogue]);
+  }, [prompt, steps, guidance, seed, duration, videoUrl, dialogue, segments]);
 
   const isLoading = status === "loading";
   const modelMissing = model !== null && !model.ready;
@@ -340,6 +342,28 @@ export function HoneyStudio() {
               onValueChange={([value]) => setDuration(value)}
               disabled={isLoading}
             />
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="honey-segments">Segments</Label>
+              <span className="text-sm tabular-nums text-muted-foreground">
+                {segments}
+              </span>
+            </div>
+            <Slider
+              id="honey-segments"
+              min={1}
+              max={6}
+              step={1}
+              value={[segments]}
+              onValueChange={([value]) => setSegments(value)}
+              disabled={isLoading}
+            />
+            <p className="text-xs text-muted-foreground">
+              More than one segment samples the shot in parts and dissolves
+              them together; the join between them is measured and reported.
+            </p>
           </div>
 
           <div className="space-y-2">

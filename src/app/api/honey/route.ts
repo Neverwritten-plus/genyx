@@ -24,6 +24,7 @@ export async function POST(request: Request) {
     fps?: number;
     scale?: number;
     dialogue?: string;
+    segments?: number;
   };
 
   try {
@@ -44,6 +45,7 @@ export async function POST(request: Request) {
   const frames = Math.min(Math.max(Number(body.frames) || 32, 8), 64);
   const scale = Math.min(Math.max(Number(body.scale) || 4, 1), 8);
   const dialogue = (body.dialogue ?? "").trim();
+  const segments = Math.min(Math.max(Number(body.segments) || 1, 1), 6);
 
   const outputPath = path.join(
     OUTPUT_DIR,
@@ -51,7 +53,18 @@ export async function POST(request: Request) {
   );
 
   try {
-    await runSampler({ prompt, outputPath, steps, guidance, seed, frames, fps, scale, dialogue });
+    await runSampler({
+      prompt,
+      outputPath,
+      steps,
+      guidance,
+      seed,
+      frames,
+      fps,
+      scale,
+      dialogue,
+      segments,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Sampling failed.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -125,6 +138,7 @@ function runSampler({
   fps,
   scale,
   dialogue,
+  segments,
 }: {
   prompt: string;
   outputPath: string;
@@ -135,6 +149,7 @@ function runSampler({
   fps: number;
   scale: number;
   dialogue: string;
+  segments: number;
 }): Promise<void> {
   return new Promise((resolve, reject) => {
     const args = [
@@ -157,6 +172,8 @@ function runSampler({
       String(fps),
       "--scale",
       String(scale),
+      "--segments",
+      String(segments),
     ];
 
     if (dialogue) {
