@@ -163,9 +163,23 @@ def score_clips(clips: list[np.ndarray], prompts: list[str], clip_dir: str = DEF
             }
         )
 
-    matrix = retrieval_matrix(scorer, clips, prompts)
-    correct = int((matrix.argmax(axis=1) == np.arange(len(prompts))).sum())
-    ranks = [int((row > row[index]).sum()) + 1 for index, row in enumerate(matrix)]
+    # The retrieval task is over *distinct* prompts. With several seeds the
+    # same prompt appears many times, and scoring against duplicated text
+    # columns would both flatter the score (the same answer counted as
+    # several candidates) and mis-handle the ties in the argmax.
+    unique_prompts: list[str] = []
+    prompt_index: dict[str, int] = {}
+    targets: list[int] = []
+    for prompt in prompts:
+        if prompt not in prompt_index:
+            prompt_index[prompt] = len(unique_prompts)
+            unique_prompts.append(prompt)
+        targets.append(prompt_index[prompt])
+
+    matrix = retrieval_matrix(scorer, clips, unique_prompts)
+    winners = matrix.argmax(axis=1)
+    correct = int((winners == np.array(targets)).sum())
+    ranks = [int((row > row[target]).sum()) + 1 for row, target in zip(matrix, targets)]
 
     summary = {
         "clips": len(clips),
@@ -174,10 +188,13 @@ def score_clips(clips: list[np.ndarray], prompts: list[str], clip_dir: str = DEF
         "mean_pixel_consistency": float(np.mean([c["pixel_consistency"] for c in per_clip])),
         "mean_motion": float(np.mean([c["motion"] for c in per_clip])),
         "mean_sharpness": float(np.mean([c["sharpness"] for c in per_clip])),
-        "retrieval_accuracy": f"{correct}/{len(prompts)}",
+        "retrieval_accuracy": f"{correct}/{len(clips)}",
         "retrieval_correct": correct,
         "mean_rank": float(np.mean(ranks)),
-        "chance_retrieval": f"1/{len(prompts)}",
+        "chance_retrieval": f"1/{len(unique_prompts)}",
+        "chance_rank": (len(unique_prompts) + 1) / 2,
+        "distinct_prompts": len(unique_prompts),
+        "above_chance": bool(correct / len(clips) > 1 / len(unique_prompts)),
         "per_clip": per_clip,
     }
     return summary

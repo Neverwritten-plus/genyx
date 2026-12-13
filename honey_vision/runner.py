@@ -124,7 +124,35 @@ def main() -> None:
     models_parser = subparsers.add_parser("models", help="list the supported foundations")
     models_parser.add_argument("--json", action="store_true")
 
+    acceptance_parser = subparsers.add_parser(
+        "acceptance", help="check a run's evidence against the acceptance criteria"
+    )
+    acceptance_parser.add_argument("--report", required=True)
+    acceptance_parser.add_argument("--tuned", default=None)
+    acceptance_parser.add_argument("--output", default=None)
+
     args = parser.parse_args()
+
+    if args.command == "acceptance":
+        from .acceptance import check_report, check_tuning
+
+        report_path = Path(args.report)
+        report = json.loads(report_path.read_text())
+        verdict = check_report(report, report_path)
+        print(verdict.render())
+        result = {"baseline": verdict.as_dict()}
+        if args.tuned:
+            tuned_path = Path(args.tuned)
+            tuned = json.loads(tuned_path.read_text())
+            tuning = check_tuning(report, tuned)
+            print()
+            print(tuning.render())
+            result["tuning"] = tuning.as_dict()
+        if args.output:
+            Path(args.output).write_text(json.dumps(result, indent=2))
+            print(f"\nwritten to {args.output}")
+        ok = verdict.passed and (not args.tuned or result["tuning"]["passed"])
+        raise SystemExit(0 if ok else 1)
 
     if args.command == "status":
         print(json.dumps(status(), indent=2))

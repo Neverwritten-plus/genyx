@@ -235,6 +235,39 @@ The baseline run is validated before anything else is attempted:
 frames in them. A fine-tune of a broken baseline is still broken, and the
 falling loss hides it.
 
+## Acceptance: turning a run into a verdict
+
+A GPU session ends with files. The question that matters is whether those
+files prove the engine works, and that question is answered by the artefacts,
+not by how the run felt. The validator does it on any CPU:
+
+```bash
+python3 -m honey_vision.acceptance \
+    --report outputs/benchmark/baseline_standard_report.json
+
+# with a fine-tune, compared against its baseline
+python3 -m honey_vision.acceptance \
+    --report outputs/benchmark/baseline_standard_report.json \
+    --tuned outputs/benchmark/tuned_standard_report.json
+```
+
+It checks nine things, and fails the run if any of them fails:
+
+| check | what it refuses to accept |
+|---|---|
+| `clips_produced` | a run that reported no clips |
+| `clips_on_disk` | clips that are missing or zero bytes |
+| `frames_present` | clips with no frames in them |
+| `moves` | a still image passed off as a video |
+| `sharp` | a blank or noise-filled output |
+| `temporally_consistent` | flicker or drift between frames |
+| `prompt_aligned` | output that does not match the prompt |
+| `above_chance_retrieval` | a model that cannot tell its own prompt from the others |
+| `gpu_run` | a run with no GPU precision or no VRAM record |
+
+It exits non-zero on failure and can write `acceptance.json` for the record.
+The thresholds live at the top of `acceptance.py` and are stated there.
+
 ## Notebooks
 
 | notebook | what it does |
@@ -296,7 +329,8 @@ python3 -m honey_vision.api --host 0.0.0.0 --port 8765
   been checked against the code, the tests and the contract, but the first
   real Wan inference, the real VRAM numbers and the real clips come from a
   Colab or Kaggle session. Until those exist, the claims are about the code,
-  not about the output.
+  not about the output. The acceptance validator is what turns that session
+  into a verdict either way: it cannot be argued with, only run.
 
 ## Tests
 
@@ -308,4 +342,7 @@ The suite covers the parts that do not need a GPU: the registry and its
 licence metadata, the config presets, the LoRA target-module resolution, the
 dataset metadata round trip, the training objective maths, the quality
 metrics, the precision policy, the preflight checks, the download plan, the
-out-of-memory ladder, the benchmark comparison and the API contract.
+out-of-memory ladder, the benchmark comparison, the API contract and the
+acceptance validator — including that the validator rejects a missing clip, a
+still image, a blank output, a flickering output, a prompt-agnostic model and
+a CPU run.
