@@ -385,20 +385,21 @@ studio remains the instant path and needs none of this.
 
 | | result |
 |---|---|
-| VAE | 1.11M parameters, 800 steps in 16 min, loss 0.85 -> 0.37 |
-| U-Net | 4.95M parameters, 2500 steps in 17 min, loss 0.59 -> 0.19 |
-| Sampling | ~9 DDIM steps/s, a 30-step 8-frame clip in ~7 s end to end |
+| VAE | 1.11M parameters, 4000 steps, perceptual (`grad`) loss |
+| U-Net | 4.95M parameters, 3000 steps with caption ranking |
+| Sampling | ~8 DDIM steps/s, a 24-step 8-frame clip in ~3 s end to end |
 
-The trained autoencoder reconstructs real UCF101 frames with recognisable
-structure — a face, a hand, the background — but heavily smoothed. Measured on
-held-out clips: reconstruction MAE 43.8 (0-255 scale) and **44 % of the
-original contrast preserved**. That contrast loss is why sampled clips look
-like noise rather than footage: the diffusion model may be doing its job and
-the decoder is still throwing the picture away.
+The autoencoder was trained twice. The first run (800 steps, pixel loss) gave
+reconstruction MAE 43.8 and **44 % of the original contrast** — the decoder was
+throwing the picture away, and sampled clips looked like noise because of it.
+The second run (4000 steps with the gradient-perceptual loss, cosine decay)
+gives **MAE 18.50 and 90 % of the original contrast** on held-out clips. That
+is the change that made the output read as structure rather than noise: the
+same diffusion weights now decode into recognisable frames.
 
-Training the decoder for 8000 steps with a cosine-decayed learning rate is
-the single highest-value change available on this hardware, because every
-sample is decoded by it.
+The VAE changed after the diffusion model was trained, so the diffusion model
+was finetuned against the new latents; a diffusion model and a VAE are a
+matched pair, and swapping one without the other degrades the output.
 
 ### Does the caption-ranking term actually help?
 
