@@ -1,5 +1,6 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { HoneyStudio } from "@/components/honey-studio";
+import { HoneyVisionStudio } from "@/components/honey-vision-studio";
 import { VideoStudio } from "@/components/video-studio";
 
 export default function Home() {
@@ -11,9 +12,10 @@ export default function Home() {
             Video Studio
           </h1>
           <p className="max-w-2xl text-muted-foreground">
-            Render an animated video in your browser, or generate every frame
-            from scratch with HONEY, our own text-to-video model. No API keys,
-            no upload, nothing leaves this device.
+            Render an animated video in your browser, generate every frame from
+            scratch with HONEY, our own text-to-video model, or use HONEY
+            Vision, which fine-tunes an open-weight video foundation. No API
+            keys, nothing leaves this device.
           </p>
         </header>
 
@@ -21,6 +23,7 @@ export default function Home() {
           <TabsList>
             <TabsTrigger value="studio">Browser studio</TabsTrigger>
             <TabsTrigger value="honey">HONEY model</TabsTrigger>
+            <TabsTrigger value="vision">HONEY Vision</TabsTrigger>
           </TabsList>
 
           <TabsContent value="studio">
@@ -29,6 +32,10 @@ export default function Home() {
 
           <TabsContent value="honey">
             <HoneyStudio />
+          </TabsContent>
+
+          <TabsContent value="vision">
+            <HoneyVisionStudio />
           </TabsContent>
         </Tabs>
       </main>

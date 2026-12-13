@@ -1,0 +1,25 @@
+# Dependencies for HONEY Vision on a GPU host (Colab, Kaggle, workstation).
+#
+# HONEY Core runs on torch 2.5.1 + CPU. The foundation models need a newer
+# torch, so keep the two environments separate: HONEY Vision runs in its own
+# environment, HONEY Core keeps working in this one.
+#
+#   python -m pip install -r honey_vision/requirements-gpu.txt
+#
+torch>=2.6
+diffusers>=0.35.0
+transformers>=4.49.0
+accelerate>=1.3.0
+peft>=0.14.0
+safetensors>=0.4.5
+sentencepiece
+protobuf
+pillow
+numpy<2
+av
+
+# Optional: 8-bit Adam for the fine-tuning loop (saves roughly 2 GB of VRAM).
+# bitsandbytes>=0.45.0
+#
+# Optional: int8 / nf4 quantised inference.
+#   pip install bitsandbytes torchao

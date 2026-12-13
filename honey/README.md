@@ -1,9 +1,18 @@
-# HONEY
+# HONEY Core
 
-HONEY is a text-to-video diffusion model built from scratch in this repository.
+HONEY Core is the from-scratch text-to-video model: the VAE, the U-Net, the
+diffusion schedule and the samplers are all implemented here, and the only
+pretrained component is the frozen CLIP text tower that turns a prompt into an
+embedding.
+
+> **This is the research half of the project, and it is preserved as it is.**
+> For production-quality output, HONEY Vision
+> ([`../honey_vision`](../honey_vision)) fine-tunes an open-weight video
+> foundation (Wan2.1, Apache-2.0) on a free GPU. The two are independent:
+> nothing in this package depends on it, and nothing there depends on this.
+
 There are no third-party video APIs: the VAE, the U-Net, the diffusion schedule
-and the samplers are all implemented here, and the only pretrained component is
-the frozen CLIP text tower that turns a prompt into an embedding.
+and the samplers are all implemented here.
 
 The model trains on CPU today and is configured so that moving to a GPU is a
 change of preset, not a change of code.
