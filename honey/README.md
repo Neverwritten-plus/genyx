@@ -363,16 +363,21 @@ under the field, and the report written next to the video says so too.
 
 ## Web app
 
-The Next.js app exposes HONEY on the "HONEY model" tab of `/`. Both routes
-talk to the Python side through `python3 -m honey.runner`, which owns the
-checkpoint paths:
+The Next.js app is a three-studio workbench: HONEY Vision (an open-weight
+foundation on a free GPU), HONEY model (this repository's own model on CPU),
+and the browser studio (a motion-graphics renderer that needs no model). The
+studios talk to the Python side through `python3 -m honey.runner`, which owns
+the checkpoint paths:
 
 ```
 GET  /api/honey/status   -> {"ready": true, "vaeCheckpoint": true, ...}
-POST /api/honey          -> { prompt, steps, guidance, seed, frames, fps, scale, dialogue } -> video/mp4
+POST /api/honey          -> { prompt, steps, guidance, seed, frames, fps, scale,
+                              dialogue, segments, image, strength } -> video/mp4
 ```
 
-The browser studio tab remains the instant path and needs none of this.
+`image` is a data URL of a start frame and `strength` is how much of it may
+change, so the same route serves text-to-video and image-to-video. The browser
+studio remains the instant path and needs none of this.
 
 ## Measured on this machine
 
