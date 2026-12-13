@@ -10,8 +10,56 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from honey_vision import space_generate
+from honey_vision import remote_space, space_generate
 from honey_vision.runner import remote_status
+
+
+class TestRunToken(unittest.TestCase):
+    def test_a_token_is_used_only_for_the_run_that_supplied_it(self):
+        """A token somebody typed for this run must not outlive it."""
+
+        self.assertEqual(remote_space.hf_token(), "")
+
+        with remote_space.run_token("hf_one_run"):
+            self.assertEqual(remote_space.hf_token(), "hf_one_run")
+
+        self.assertEqual(remote_space.hf_token(), "")
+
+    def test_a_token_the_environment_holds_is_used_when_there_is_none(self):
+        with mock.patch.dict("os.environ", {"HF_TOKEN": "hf_from_the_machine"}):
+            self.assertEqual(remote_space.hf_token(), "hf_from_the_machine")
+
+    def test_a_token_for_this_run_wins_over_the_machine_one(self):
+        """Somebody typing a token meant it for this run."""
+
+        with mock.patch.dict("os.environ", {"HF_TOKEN": "hf_from_the_machine"}):
+            with remote_space.run_token("hf_for_this_run"):
+                self.assertEqual(remote_space.hf_token(), "hf_for_this_run")
+
+    def test_the_token_is_never_written_into_the_report(self):
+        endpoint = TestGenerateClip()._endpoint()
+
+        with mock.patch(
+            "honey_vision.remote_space.describe",
+            return_value={"host": "a-space.hf.space", "endpoints": ["generate_video"]},
+        ), mock.patch(
+            "honey_vision.remote_space.find_endpoints",
+            return_value={"generate_video": endpoint},
+        ), mock.patch(
+            "honey_vision.remote_space.run",
+            return_value=[{"video": "/tmp/clip.mp4"}],
+        ), mock.patch(
+            "honey_vision.remote_space.download_file",
+            return_value=None,
+        ):
+            report = space_generate.generate_clip(
+                prompt="a wave",
+                output="/tmp/out.mp4",
+                space_id="a/space",
+                token="hf_secret_token",
+            )
+
+        self.assertNotIn("hf_secret_token", str(report))
 
 
 class TestRemoteStatus(unittest.TestCase):

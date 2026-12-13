@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -30,6 +31,9 @@ DEFAULT_SPACE = "upsampler/wan-2-2-5b-video"
 
 #: The endpoint used when the caller does not name one.
 DEFAULT_API = "generate_video"
+
+#: The environment variable a token is passed in through.
+TOKEN_ENV = "HONEY_RUN_TOKEN"
 
 #: How long the Space is given to produce a clip.
 TIMEOUT = 1800
@@ -48,11 +52,15 @@ def generate_clip(
     guidance: float = 0.0,
     negative_prompt: str = "",
     start_image: str | Path | None = None,
+    token: str = "",
 ) -> dict:
     """Generate one clip on a Space and write it to `output`.
 
     The Space's own published arguments decide the order and the values of
     the call, so a Space whose sliders are named differently still works.
+
+    A `token` raises the shared ZeroGPU quota for this run. It is never
+    written to the report and never stored; it lives only for the run.
     """
 
     prompt = prompt.strip()
@@ -95,7 +103,8 @@ def generate_clip(
     )
 
     started = time.perf_counter()
-    result = remote_space.run(space_id, api_name, values, timeout=TIMEOUT)
+    with remote_space.run_token(token):
+        result = remote_space.run(space_id, api_name, values, timeout=TIMEOUT)
     elapsed = time.perf_counter() - started
 
     from .remote_run import _find_video
@@ -138,8 +147,11 @@ def main() -> None:
     parser.add_argument("--negative-prompt", default="")
     parser.add_argument("--start-image", default=None)
     parser.add_argument("--report", default="")
-
     args = parser.parse_args()
+
+    # The token is read from the environment and never from the command line,
+    # because a command line is visible to every process on the machine.
+    token = os.environ.get(TOKEN_ENV, "").strip()
 
     try:
         report = generate_clip(
@@ -155,6 +167,7 @@ def main() -> None:
             guidance=args.guidance,
             negative_prompt=args.negative_prompt,
             start_image=args.start_image,
+            token=token,
         )
     except Exception as error:
         # The reason a run failed is the only useful thing about it, so it is

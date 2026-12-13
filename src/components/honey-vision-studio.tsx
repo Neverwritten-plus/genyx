@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, Film, ImagePlus, Loader2, Play, TriangleAlert, X } from "lucide-react";
+import { Download, ExternalLink, Film, ImagePlus, Loader2, Play, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -92,6 +92,7 @@ export function HoneyVisionStudio() {
   const [usedPrompt, setUsedPrompt] = useState<string | null>(null);
   const [usedWhere, setUsedWhere] = useState<string | null>(null);
   const [sourceImage, setSourceImage] = useState<string | null>(null);
+  const [token, setToken] = useState("");
   const [backend, setBackend] = useState<"local" | "remote" | "core">("local");
   const fileInput = useRef<HTMLInputElement | null>(null);
 
@@ -170,6 +171,7 @@ export function HoneyVisionStudio() {
           guidance,
           seed,
           image: sourceImage ?? "",
+          token: backend === "remote" ? token : "",
           ...(backend === "core" ? { frames: 24, fps: 12, scale: 4 } : {}),
         }),
       });
@@ -206,6 +208,7 @@ export function HoneyVisionStudio() {
     sourceImage,
     videoUrl,
     backend,
+    token,
   ]);
 
   const isLoading = status === "loading";
@@ -285,6 +288,12 @@ export function HoneyVisionStudio() {
                 <a href={videoUrl} download="honey-vision.mp4">
                   <Download className="size-4" />
                   Download MP4
+                </a>
+              </Button>
+              <Button variant="outline" asChild>
+                <a href={videoUrl} target="_blank" rel="noreferrer">
+                  <ExternalLink className="size-4" />
+                  Open in new tab
                 </a>
               </Button>
             </div>
@@ -476,6 +485,26 @@ export function HoneyVisionStudio() {
               disabled={isLoading}
             />
           </div>
+
+          {backend === "remote" && (
+            <div className="space-y-2">
+              <Label htmlFor="vision-token">Hugging Face token</Label>
+              <Input
+                id="vision-token"
+                type="password"
+                autoComplete="off"
+                value={token}
+                onChange={(event) => setToken(event.target.value)}
+                placeholder="hf_…"
+                disabled={isLoading}
+              />
+              <p className="text-xs text-muted-foreground">
+                Optional. The free GPU quota is shared per IP and is often
+                used up; a token raises it. The token is used for this run
+                only and is never written to disk.
+              </p>
+            </div>
+          )}
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">

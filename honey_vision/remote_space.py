@@ -27,6 +27,8 @@ import json
 import os
 import time
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,27 +45,52 @@ RETRIES = 5
 RETRY_BACKOFF = 1.5
 
 
-def hf_token() -> str:
+def hf_token(override: str = "") -> str:
     """The Hugging Face token, if the environment has one.
 
     The Spaces are called anonymously when there is no token, which works
     until the shared ZeroGPU quota for the machine runs out. A token raises
     that quota, so it is read from the environment rather than asked for,
     and never written anywhere.
+
+    A token the caller passes in for one run wins over the environment,
+    because a token somebody typed for this run was meant for this run. It
+    is held in a context variable, so it lives exactly as long as the run
+    that supplied it.
     """
+
+    supplied = (override or _run_token.get() or "").strip()
+    if supplied:
+        return supplied
 
     for name in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_TOKEN"):
         value = os.environ.get(name, "").strip()
         if value:
             return value
+
     return ""
 
 
-def _auth_headers() -> dict:
+#: The token supplied for the run that is happening now, if any.
+_run_token: ContextVar[str] = ContextVar("honey_run_token", default="")
+
+
+@contextmanager
+def run_token(token: str):
+    """Use a token for the duration of one run, and only for that run."""
+
+    handle = _run_token.set((token or "").strip())
+    try:
+        yield
+    finally:
+        _run_token.reset(handle)
+
+
+def _auth_headers(token: str = "") -> dict:
     """The headers that carry the token, when there is one."""
 
-    token = hf_token()
-    return {"Authorization": f"Bearer {token}"} if token else {}
+    value = hf_token(token)
+    return {"Authorization": f"Bearer {value}"} if value else {}
 
 
 def _sleep(seconds: float) -> None:

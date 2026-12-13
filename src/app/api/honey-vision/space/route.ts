@@ -31,6 +31,7 @@ export async function POST(request: Request) {
     space?: string;
     negativePrompt?: string;
     image?: string;
+    token?: string;
   };
 
   try {
@@ -50,6 +51,7 @@ export async function POST(request: Request) {
   const space = String(body.space || "").trim() || undefined;
   const negativePrompt = body.negativePrompt?.trim() || "";
   const image = body.image?.trim() || "";
+  const token = String(body.token || "").trim();
 
   const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const outputPath = path.join(OUTPUT_DIR, `space_${stamp}.mp4`);
@@ -79,6 +81,7 @@ export async function POST(request: Request) {
       space,
       negativePrompt,
       image: image ? imagePath : undefined,
+      token,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Generation failed.";
@@ -136,6 +139,7 @@ function runSampler({
   space,
   negativePrompt,
   image,
+  token,
 }: {
   prompt: string;
   outputPath: string;
@@ -146,6 +150,7 @@ function runSampler({
   space?: string;
   negativePrompt: string;
   image?: string;
+  token?: string;
 }): Promise<void> {
   return new Promise((resolve, reject) => {
     const args = [
@@ -174,9 +179,18 @@ function runSampler({
       args.push("--start-image", image);
     }
 
+    // The token is passed in the environment and never on the command line,
+    // because a command line is visible to every process on the machine. It
+    // lives exactly as long as this run.
+    const env = { ...process.env };
+    if (token) {
+      env.HONEY_RUN_TOKEN = token;
+    }
+
     const child = spawn("python3", args, {
       cwd: PROJECT_ROOT,
       stdio: ["ignore", "pipe", "pipe"],
+      env,
     });
 
     let stderr = "";
