@@ -26,6 +26,8 @@ import json
 import time
 from pathlib import Path
 
+import numpy as np
+
 from . import remote_space
 from .benchmark import PROMPT_SUITES
 from .evaluate import load_clips, score_clips
@@ -37,50 +39,39 @@ UPSTREAM_MODEL = "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers"
 #: The upstream model the second Wan Space serves.
 UPSTREAM_MODEL_OPENKING = "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
 
+#: The upstream open-weight model the image-to-video Spaces serve.
+UPSTREAM_MODEL_I2V = "Wan-AI/Wan2.2-I2V-A14B-Diffusers"
+
 #: The hardware the free Spaces provide.
 SPACe_HARDWARE = "NVIDIA A10G (24 GB, Hugging Face ZeroGPU)"
 
 
-def value_plan(space_id: str) -> tuple[list, str]:
-    """Return the ordered argument list a Space's endpoint expects.
+def upstream_for(space_id: str) -> str:
+    """Which open-weight model a Space is expected to serve.
 
-    Gradio endpoints take their arguments positionally, and every Space lays
-    them out differently, so each known Space gets an explicit plan rather
-    than a guess.
+    It is written into every report so the evidence never implies a
+    HONEY-trained model.
     """
 
-    space_id = space_id.lower()
-    if "openking" in space_id:
-        # [prompt, image, width, height, frames, steps, guidance, seed]
-        return (
-            [
-                "prompt",
-                None,
-                "width",
-                "height",
-                "frames",
-                "steps",
-                "guidance",
-                "seed",
-            ],
-            UPSTREAM_MODEL_OPENKING,
-        )
-    # [image, prompt, height, width, negative, duration, guidance, steps, seed, randomize]
-    return (
-        [
-            None,
-            "prompt",
-            "height",
-            "width",
-            "negative",
-            "duration",
-            "guidance",
-            "steps",
-            "seed",
-            False,
-        ],
-        UPSTREAM_MODEL,
-    )
+    lowered = space_id.lower()
+    if "openking" in lowered:
+        return UPSTREAM_MODEL_OPENKING
+    if "i2v" in lowered or "image-to-video" in lowered:
+        return UPSTREAM_MODEL_I2V
+    return UPSTREAM_MODEL
+
+
+def build_values(endpoint, values: dict) -> list:
+    """Build the positional argument list for a Space's endpoint.
+
+    The endpoint publishes the label of every one of its arguments, so the
+    order is read from the Space itself rather than assumed. A Space that
+    calls its slider "Steps" and one that calls it "Inference Steps" are
+    both understood, and an argument this run does not care about is left
+    at the Space's own default.
+    """
+
+    return endpoint.plan(values)
 
 
 
@@ -113,7 +104,26 @@ def _find_video(output) -> str:
                 continue
     if isinstance(output, str) and (".mp4" in output or output.startswith("/")):
         return output
+    error = _space_error(output)
+    if error:
+        raise RuntimeError(error)
     raise ValueError(f"no video path in the Space's output: {str(output)[:300]}")
+
+
+def _space_error(output) -> str:
+    """Explain the error a Space reported, if it reported one.
+
+    A Space that has run out of quota answers with an error document rather
+    than a clip, and the message it gives is the only useful thing about the
+    failure. It is passed on rather than flattened into "no video path",
+    because "the quota is gone" and "the argument order was wrong" call for
+    completely different responses.
+    """
+
+    if isinstance(output, dict):
+        if isinstance(output.get("error"), str) and output["error"].strip():
+            return output["error"].strip()
+    return ""
 
 
 def run_suite(
@@ -132,8 +142,14 @@ def run_suite(
     model: str | None = None,
     device: str = "cpu",
     tag: str = "baseline",
+    refine_quality: str = "",
+    start_image: str | Path | None = None,
 ) -> dict:
-    """Generate one clip per prompt and seed on the Space, then measure them."""
+    """Generate one clip per prompt and seed on the Space, then measure them.
+
+    `start_image` animates a still frame instead of generating from nothing,
+    which is what an image-to-video Space is for.
+    """
 
     if suite not in PROMPT_SUITES:
         raise KeyError(f"unknown suite {suite!r}; available: {sorted(PROMPT_SUITES)}")
@@ -143,12 +159,18 @@ def run_suite(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    plan, upstream = value_plan(space_id)
+    upstream = upstream_for(space_id)
     model = model or upstream
 
     space = remote_space.describe(space_id)
     print(f"[honey-vision] space {space['host']} endpoints {space['endpoints']}")
     print(f"[honey-vision] upstream weights {upstream}")
+
+    endpoint = remote_space.find_endpoints(space_id)[api_name]
+    uploaded = None
+    if start_image:
+        uploaded = remote_space.upload_file(space_id, str(start_image))
+        print(f"[honey-vision] starting frame uploaded: {uploaded}")
 
     results: list[dict] = []
     clip_paths: list[Path] = []
@@ -158,7 +180,8 @@ def run_suite(
             started = time.perf_counter()
             name = f"{tag}_{suite}_{prompt_index:02d}_seed{seed}"
 
-            values = [
+            values = build_values(
+                endpoint,
                 {
                     "prompt": prompt,
                     "width": width,
@@ -169,11 +192,15 @@ def run_suite(
                     "seed": seed,
                     "duration": duration,
                     "negative": negative_prompt,
-                }.get(slot)
-                if isinstance(slot, str)
-                else slot
-                for slot in plan
-            ]
+                    "image": {"path": uploaded} if uploaded else None,
+                    # The seed is fixed, so the Space must not replace it.
+                    "randomize": False,
+                    # The free Spaces can ship automatic LoRAs that are not
+                    # wanted in a benchmark of the upstream model.
+                    "safe_mode": True,
+                    "nsfw_loras": False,
+                },
+            )
             output = remote_space.run(space_id, api_name, values)
             remote_path = _find_video(output)
 
@@ -181,8 +208,8 @@ def run_suite(
             remote_space.download_file(space_id, remote_path, clip_path)
             elapsed = time.perf_counter() - started
 
-            frames = load_clips([clip_path])[0]
-            fps = frames.shape[0] / duration if duration else 0.0
+            clip_frames = load_clips([clip_path])[0]
+            fps = clip_frames.shape[0] / duration if duration else 0.0
 
             results.append(
                 {
@@ -192,10 +219,10 @@ def run_suite(
                     "report_path": "",
                     "metrics": {},
                     "resources": {
-                        "frames": int(frames.shape[0]),
+                        "frames": int(clip_frames.shape[0]),
                         "seconds": round(elapsed, 2),
                         "fps": round(fps, 2),
-                        "resolution": [int(frames.shape[2]), int(frames.shape[1])],
+                        "resolution": [int(clip_frames.shape[2]), int(clip_frames.shape[1])],
                         "peak_vram_gb": None,
                         "device": SPACe_HARDWARE,
                         "space": space["host"],
@@ -204,7 +231,7 @@ def run_suite(
             )
             clip_paths.append(clip_path)
             print(
-                f"[honey-vision] {name}: {frames.shape[0]} frames in {elapsed:.1f}s "
+                f"[honey-vision] {name}: {clip_frames.shape[0]} frames in {elapsed:.1f}s "
                 f"-> {clip_path}",
                 flush=True,
             )
@@ -239,10 +266,87 @@ def run_suite(
         "clips": results,
     }
 
+    if refine_quality and refine_quality != "draft":
+        report["refined"] = refine_and_measure(
+            clip_paths,
+            [r["prompt"] for r in results],
+            refine_quality,
+            output_dir=output_dir,
+            device=device,
+        )
+
     report_path = output_dir / f"{tag}_{suite}_report.json"
     report_path.write_text(json.dumps(report, indent=2))
     print(f"[honey-vision] report written to {report_path}")
     return report
+
+
+def refine_and_measure(
+    clip_paths: list[Path],
+    prompts: list[str],
+    quality_name: str,
+    output_dir: str | Path,
+    device: str = "cpu",
+) -> dict:
+    """Run the refinement pass over real GPU clips and measure the result.
+
+    The point of this is that the second pass is measured on clips a real
+    foundation model produced, not on synthetic ones. Both the raw and the
+    refined numbers are reported so the effect of the pass is visible rather
+    than asserted.
+    """
+
+    from honey.media import write_video
+
+    from .evaluate import motion_magnitude, sharpness, temporal_consistency_from_pixels
+    from .quality import get_quality
+    from .refine import refine_clip
+
+    plan = get_quality(quality_name).plan
+    output_dir = Path(output_dir)
+
+    raw_clips = load_clips(list(clip_paths))
+    refined_clips = []
+    for path, clip in zip(clip_paths, raw_clips):
+        refined = refine_clip(clip, plan)
+        refined_clips.append(refined)
+        write_video(output_dir / f"{path.stem}_refined.mp4", refined, fps=16)
+
+    def summarise(clips):
+        return {
+            "motion": float(np.mean([motion_magnitude(c) for c in clips])),
+            "sharpness": float(np.mean([sharpness(c) for c in clips])),
+            "temporal_consistency": float(
+                np.mean([temporal_consistency_from_pixels(c) for c in clips])
+            ),
+        }
+
+    raw_summary = summarise(raw_clips)
+    refined_summary = summarise(refined_clips)
+
+    return {
+        "quality": quality_name,
+        "plan": plan.as_dict(),
+        "raw": raw_summary,
+        "refined": refined_summary,
+        "delta": {
+            key: refined_summary[key] - raw_summary[key] for key in raw_summary
+        },
+        "note": (
+            "Sharpness and motion are measured per pixel, so they are only "
+            "comparable between the raw and the refined clip at the same "
+            "resolution. The refined clip is upscaled, so its raw numbers are "
+            "lower by construction; the refined clip downsampled back to the "
+            "native size is the honest comparison."
+        ),
+        "per_clip": [
+            {
+                "raw": summarise([raw]),
+                "refined": summarise([refined]),
+            }
+            for raw, refined in zip(raw_clips, refined_clips)
+        ],
+    }
 
 
 def main() -> None:
@@ -259,6 +363,16 @@ def main() -> None:
     parser.add_argument("--frames", type=int, default=25)
     parser.add_argument("--guidance", type=float, default=0.0)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument(
+        "--refine",
+        default="",
+        help="run the refinement pass over the clips and report what it changed",
+    )
+    parser.add_argument(
+        "--start-image",
+        default="",
+        help="animate this still frame instead of generating from the prompt alone",
+    )
     args = parser.parse_args()
 
     seeds = [int(seed) for seed in args.seeds.split(",") if seed.strip()]
@@ -275,10 +389,18 @@ def main() -> None:
         guidance=args.guidance,
         frames=args.frames,
         device=args.device,
+        refine_quality=args.refine,
+        start_image=args.start_image or None,
     )
     print(f"[honey-vision] mean CLIP score {report['quality']['mean_clip_score']:.4f}")
     print(f"[honey-vision] retrieval {report['quality']['retrieval_accuracy']} "
           f"(chance {report['quality']['chance_retrieval']})")
+    if "refined" in report:
+        refined = report["refined"]
+        print(f"[honey-vision] refinement {refined['quality']}: "
+              f"motion {refined['delta']['motion']:+.2f}, "
+              f"sharpness {refined['delta']['sharpness']:+.2f}, "
+              f"consistency {refined['delta']['temporal_consistency']:+.4f}")
 
 
 if __name__ == "__main__":

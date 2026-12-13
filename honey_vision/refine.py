@@ -210,7 +210,9 @@ def _resize_axis(array: np.ndarray, axis: int, out_length: int) -> np.ndarray:
 
     in_length = array.shape[axis]
     scale = in_length / out_length
-    positions = (np.arange(out_length, dtype=np.float32) + 0.5) / scale - 0.5
+    # The centre of output pixel i sits at (i + 0.5) * scale - 0.5 in the
+    # source. Getting this the wrong way round mirrors the picture.
+    positions = (np.arange(out_length, dtype=np.float32) + 0.5) * scale - 0.5
 
     base = np.floor(positions).astype(np.int64)
     fraction = positions - base

@@ -199,6 +199,32 @@ class TestRefinement(unittest.TestCase):
         self.assertLess(float(column.min()), 20.0)
         self.assertLess(float(np.abs(np.diff(column) > 20).sum()), 4)
 
+    def test_the_numpy_resize_matches_a_reference_resample(self):
+        """The fallback resample must place the picture where it belongs.
+
+        A mirrored resize looks plausible on a flat picture and is obvious
+        on a ramp, so a ramp is what it is checked against.
+        """
+
+        from PIL import Image
+
+        from honey_vision.refine import _resize_axis
+
+        ramp = (np.arange(16, dtype=np.float32) * 10.0)[None, :, None, None]
+        ramp = np.repeat(ramp, 16, axis=2)
+        ramp = np.repeat(ramp, 1, axis=0)
+        source = np.repeat(ramp, 3, axis=3)
+
+        ours = _resize_axis(_resize_axis(source, 1, 32), 2, 32)[0, :, :, 0]
+        reference = np.asarray(
+            Image.fromarray(source[0, :, :, 0].astype(np.uint8)).resize(
+                (32, 32), Image.BICUBIC
+            ),
+            dtype=np.float32,
+        )
+
+        self.assertLess(float(np.abs(ours - reference).mean()), 1.0)
+
     def test_refine_clip_returns_uint8(self):
         frames = np.full((4, 16, 16, 3), 120.0, dtype=np.float32)
         plan = RefinePlan(temporal=0.3, sharpen=0.2, contrast=0.05, upscale=2)

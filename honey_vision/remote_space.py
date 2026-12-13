@@ -24,6 +24,7 @@ Usage:
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -42,6 +43,29 @@ RETRIES = 5
 RETRY_BACKOFF = 1.5
 
 
+def hf_token() -> str:
+    """The Hugging Face token, if the environment has one.
+
+    The Spaces are called anonymously when there is no token, which works
+    until the shared ZeroGPU quota for the machine runs out. A token raises
+    that quota, so it is read from the environment rather than asked for,
+    and never written anywhere.
+    """
+
+    for name in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_TOKEN"):
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _auth_headers() -> dict:
+    """The headers that carry the token, when there is one."""
+
+    token = hf_token()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 def _sleep(seconds: float) -> None:
     time.sleep(seconds)
 
@@ -49,16 +73,23 @@ def _sleep(seconds: float) -> None:
 def _request(method: str, url: str, *, timeout: float = 120, **kwargs):
     """Make an HTTP request, retrying transport errors."""
 
+    headers = dict(kwargs.pop("headers", None) or {})
+    headers.update(_auth_headers())
+
     last: Exception | None = None
     for attempt in range(RETRIES):
         try:
             if httpx is not None:
                 if method == "GET":
-                    return httpx.get(url, timeout=timeout, follow_redirects=True, **kwargs)
-                return httpx.request(method, url, timeout=timeout, follow_redirects=True, **kwargs)
+                    return httpx.get(
+                        url, timeout=timeout, follow_redirects=True, headers=headers, **kwargs
+                    )
+                return httpx.request(
+                    method, url, timeout=timeout, follow_redirects=True, headers=headers, **kwargs
+                )
             import urllib.request
 
-            request = urllib.request.Request(url, method=method, **kwargs)
+            request = urllib.request.Request(url, method=method, headers=headers, **kwargs)
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 body = response.read()
                 return _UrllibResponse(response.status, body)
@@ -87,6 +118,11 @@ class _UrllibResponse:
             raise RuntimeError(f"HTTP {self.status_code}: {self.text[:400]}")
 
 
+#: The intents that may be given to more than one argument of a Space.
+#: A Space that asks for a guidance value for the high-noise stage and
+#: another for the low-noise stage wants the same answer in both.
+REPEATABLE = {"guidance", "safe_mode"}
+
 @dataclass
 class Endpoint:
     """One callable endpoint of a Space."""
@@ -104,16 +140,90 @@ class Endpoint:
             "outputs": self.outputs,
         }
 
+    def labels(self) -> list[str]:
+        """The parameter labels, lowercased, for reading the plan."""
+
+        return [str(p.get("label") or "").strip().lower() for p in self.params]
+
+    def plan(self, values: dict) -> list:
+        """Build the positional argument list from a mapping of intent.
+
+        Gradio takes a Space's arguments by position, and every Space lays
+        them out differently. Rather than hard-coding one order per Space,
+        the labels the Space itself publishes are matched against the
+        intents below: a Space that calls its slider "Inference Steps" and
+        one that calls it "Steps" are both understood.
+
+        An argument the caller did not ask for is left at the Space's own
+        default, so a Space that has an extra option is never given a
+        nonsense value.
+        """
+
+        # Longest needle first, so "negative prompt" is recognised as the
+        # negative prompt rather than as the prompt.
+        intents = sorted(
+            [
+                ("auto trigger loras", "nsfw_loras"),
+                ("input image", "image"),
+                ("last image", "none"),
+                ("negative prompt", "negative"),
+                ("inference steps", "steps"),
+                ("output height", "height"),
+                ("output width", "width"),
+                ("guidance scale", "guidance"),
+                ("guidance", "guidance"),
+                ("cfg", "guidance"),
+                ("duration", "duration"),
+                ("randomize", "randomize"),
+                ("safe mode", "safe_mode"),
+                ("prompt", "prompt"),
+                ("negative", "negative"),
+                ("steps", "steps"),
+                ("width", "width"),
+                ("height", "height"),
+                ("frames", "frames"),
+                ("seed", "seed"),
+                ("image", "image"),
+            ],
+            key=lambda pair: len(pair[0]),
+            reverse=True,
+        )
+
+        out: list = []
+        used: set[str] = set()
+        for label, kind in zip(self.labels(), self.params):
+            value = kind.get("default")
+            for needle, intent in intents:
+                if needle not in label:
+                    continue
+                if intent == "none":
+                    value = None
+                    break
+                if intent in used and intent not in REPEATABLE:
+                    continue
+                if intent in values:
+                    value = values[intent]
+                    used.add(intent)
+                break
+            out.append(value)
+        return out
+
 
 def space_host(space_id: str) -> str:
-    """Turn ``owner/name`` into the Space's host name."""
+    """Turn ``owner/name`` into the Space's host name.
+
+    Hugging Face serves a Space at ``<owner>-<name>.hf.space``, and both
+    the slash and every dot in the name become a dash. A Space called
+    ``Wan-2.2-14B`` therefore lives at ``wan-2-2-14b``, not at
+    ``wan-2.2-14b``; the latter does not resolve at all.
+    """
 
     space_id = space_id.strip()
     if space_id.startswith("http"):
         space_id = space_id.split("//", 1)[1].split("/", 1)[0]
-    if "." in space_id:
+    if "." in space_id and "/" not in space_id:
         return space_id
-    return space_id.replace("/", "-").lower() + ".hf.space"
+    return space_id.replace("/", "-").replace(".", "-").lower() + ".hf.space"
 
 
 def _literal(value):
@@ -183,7 +293,10 @@ def upload_file(space_id: str, path: str, mime: str = "image/png") -> str:
         with open(path, "rb") as handle:
             files = {"files": (name, handle, mime)}
             response = httpx.post(
-                f"https://{host}/gradio_api/upload", files=files, timeout=300
+                f"https://{host}/gradio_api/upload",
+                files=files,
+                timeout=300,
+                headers=_auth_headers(),
             )
     else:  # pragma: no cover - fallback path
         import mimetypes
@@ -197,10 +310,12 @@ def upload_file(space_id: str, path: str, mime: str = "image/png") -> str:
             f'Content-Disposition: form-data; name="files"; filename="{name}"\r\n'
             f"Content-Type: {mime}\r\n\r\n"
         ).encode() + payload + f"\r\n--{boundary}--\r\n".encode()
+        headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+        headers.update(_auth_headers())
         request = urllib.request.Request(
             f"https://{host}/gradio_api/upload",
             data=body,
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            headers=headers,
             method="POST",
         )
         with urllib.request.urlopen(request, timeout=300) as response:
@@ -213,8 +328,10 @@ def _iter_sse(url: str, params: dict, timeout: float):
     """Yield parsed SSE events from a Gradio queue stream."""
 
     if httpx is not None:
+        headers = {"Accept": "text/event-stream"}
+        headers.update(_auth_headers())
         with httpx.stream(
-            "GET", url, params=params, timeout=timeout, headers={"Accept": "text/event-stream"}
+            "GET", url, params=params, timeout=timeout, headers=headers
         ) as stream:
             for line in stream.iter_lines():
                 if not line.startswith("data:"):
@@ -228,7 +345,9 @@ def _iter_sse(url: str, params: dict, timeout: float):
     import urllib.request  # pragma: no cover - fallback path
 
     query = "&".join(f"{k}={v}" for k, v in params.items())
-    request = urllib.request.Request(f"{url}?{query}", headers={"Accept": "text/event-stream"})
+    headers = {"Accept": "text/event-stream"}
+    headers.update(_auth_headers())
+    request = urllib.request.Request(f"{url}?{query}", headers=headers)
     with urllib.request.urlopen(request, timeout=timeout) as response:
         for raw in response:
             line = raw.decode("utf-8", "replace").strip()
@@ -238,6 +357,23 @@ def _iter_sse(url: str, params: dict, timeout: float):
                 yield json.loads(line[5:].strip())
             except json.JSONDecodeError:
                 continue
+
+
+def _reported_error(output) -> str:
+    """The error a Space reported, if it reported one.
+
+    A Space that has run out of ZeroGPU quota answers with an error
+    document rather than with a clip. That message is the only useful thing
+    about the failure, so it is passed on instead of being flattened into
+    "no video path", because "the quota is gone" and "the argument order was
+    wrong" call for completely different responses.
+    """
+
+    if isinstance(output, dict):
+        message = output.get("error")
+        if isinstance(message, str) and message.strip():
+            return message.strip()
+    return ""
 
 
 def run(space_id: str, api_name: str, values: list, timeout: float = 1800) -> list:
@@ -264,6 +400,7 @@ def run(space_id: str, api_name: str, values: list, timeout: float = 1800) -> li
                 f"https://{host}/gradio_api/queue/join",
                 params={"session_hash": session},
                 json=payload,
+                headers=_auth_headers(),
             )
             if join.status_code != 200:
                 raise RuntimeError(f"join failed {join.status_code}: {join.text[:400]}")
@@ -277,17 +414,23 @@ def run(space_id: str, api_name: str, values: list, timeout: float = 1800) -> li
                     continue
                 message = event.get("msg")
                 if message == "process_completed":
-                    return event.get("output") or []
+                    output = event.get("output") or []
+                    error = _reported_error(output)
+                    if error:
+                        raise RuntimeError(error)
+                    return output
                 if message == "unexpected_error":
                     raise RuntimeError(f"the Space failed: {str(event.get('output'))[:600]}")
     else:  # pragma: no cover - fallback path
         import urllib.request
 
         data = json.dumps(payload).encode()
+        headers = {"Content-Type": "application/json"}
+        headers.update(_auth_headers())
         request = urllib.request.Request(
             f"https://{host}/gradio_api/queue/join?session_hash={session}",
             data=data,
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method="POST",
         )
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -301,7 +444,11 @@ def run(space_id: str, api_name: str, values: list, timeout: float = 1800) -> li
                 continue
             message = event.get("msg")
             if message == "process_completed":
-                return event.get("output") or []
+                output = event.get("output") or []
+                error = _reported_error(output)
+                if error:
+                    raise RuntimeError(error)
+                return output
             if message == "unexpected_error":
                 raise RuntimeError(f"the Space failed: {str(event.get('output'))[:600]}")
 
@@ -317,7 +464,9 @@ def download_file(space_id: str, remote_path: str, destination: str | Path) -> P
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     if httpx is not None:
-        with httpx.stream("GET", url, timeout=900, follow_redirects=True) as response:
+        with httpx.stream(
+            "GET", url, timeout=900, follow_redirects=True, headers=_auth_headers()
+        ) as response:
             response.raise_for_status()
             with open(destination, "wb") as handle:
                 for chunk in response.iter_bytes():
@@ -326,7 +475,8 @@ def download_file(space_id: str, remote_path: str, destination: str | Path) -> P
 
     import urllib.request  # pragma: no cover - fallback path
 
-    with urllib.request.urlopen(url, timeout=900) as response:
+    request = urllib.request.Request(url, headers=_auth_headers())
+    with urllib.request.urlopen(request, timeout=900) as response:
         destination.write_bytes(response.read())
     return destination
 

@@ -361,6 +361,60 @@ The baseline run is validated before anything else is attempted:
 frames in them. A fine-tune of a broken baseline is still broken, and the
 falling loss hides it.
 
+## Running against a free GPU
+
+Not every machine has a GPU, and the claims in this README should not have to
+wait for one. The credential-free Hugging Face ZeroGPU Spaces run Wan for
+anybody with an internet connection, and this module drives one end to end.
+
+```bash
+# generate on a free GPU Space, then measure the clips it produced
+python3 -m honey_vision.remote_run \
+    --space upsampler/wan-2-2-5b-video --suite standard --seeds 0 --steps 4
+
+# the same, with the refinement pass measured over the real clips
+python3 -m honey_vision.remote_run \
+    --space upsampler/wan-2-2-5b-video --suite standard --seeds 0 --steps 4 \
+    --refine cinematic
+
+# animate a still frame on an image-to-video Space
+python3 -m honey_vision.remote_run \
+    --space FanzCEO/WAMU-Merge-VisualEffects-WAN2.2-I2V-LIGHTNING \
+    --suite standard --seeds 0 --steps 4 \
+    --start-image honey_vision/outputs/remote/frame.png
+```
+
+Two details make this work against Spaces that were not written for it:
+
+* **The argument order is read from the Space, not assumed.** Gradio takes a
+  Space's arguments by position and every Space lays them out differently,
+  so `remote_space.Endpoint.plan()` matches the labels the Space publishes
+  (`Steps` or `Inference Steps`, `Output Height` or `Height`) against a table
+  of intents. An argument the run does not care about is left at the Space's
+  own default rather than given a nonsense value.
+* **The Space's own extras are switched off.** The seed is fixed, the safe
+  mode is on, and the automatic LoRA trigger is off, so the clip is the
+  upstream model and nothing else.
+
+Every report records the upstream weights the Space serves. A clip from a
+public Space is evidence about Wan, never about a HONEY-trained model, and
+the report says so.
+
+The ZeroGPU quota is per IP and shared, so a run can fail for lack of quota
+rather than for lack of code. A Hugging Face token raises that limit; without
+one the Spaces are used anonymously. The token is read from the environment
+(`HF_TOKEN`) and is only ever sent as an `Authorization` header, never
+written into a report:
+
+```bash
+export HF_TOKEN=hf_...
+python3 -m honey_vision.remote_run --space upsampler/wan-2-2-5b-video --suite standard
+```
+
+When the quota is gone the Space says so, and that message is passed on
+rather than being flattened into "no video path", because the two failures
+need completely different responses.
+
 ## Acceptance: turning a run into a verdict
 
 A GPU session ends with files. The question that matters is whether those
@@ -454,12 +508,14 @@ python3 -m honey_vision.api --host 0.0.0.0 --port 8765
 * Published VBench numbers belong to the upstream model, not to a fine-tune
   of it. The numbers that matter for this project are the ones the harness
   produces after a fine-tune, and they are written next to the adapter.
-* **Nothing in this repository has yet run on a GPU.** Every path here has
-  been checked against the code, the tests and the contract, but the first
-  real Wan inference, the real VRAM numbers and the real clips come from a
-  Colab or Kaggle session. Until those exist, the claims are about the code,
-  not about the output. The acceptance validator is what turns that session
-  into a verdict either way: it cannot be argued with, only run.
+* **The local engine has not yet run on a GPU.** The code here has been
+  checked against the tests and the contract, but the first real Wan
+  inference on this machine, and its VRAM numbers, still come from a Colab
+  or Kaggle session. Real GPU output does exist: the free Hugging Face
+  ZeroGPU Spaces described below have generated the clips in
+  `outputs/remote/`, and the refinement pass has been measured on them. The
+  acceptance validator is what turns any session into a verdict either way:
+  it cannot be argued with, only run.
 
 ## Tests
 
@@ -482,3 +538,9 @@ artefacts, that the quality presets are ordered by effort, that the flicker
 pass removes jitter without smearing motion, that the upscale keeps the
 picture and that the captioner writes one row per clip and survives a broken
 file.
+
+And the remote GPU path: that the Space host name is built correctly, that
+the argument plan follows the labels a Space publishes, that an argument the
+run does not want keeps the Space's default, that the automatic LoRAs are
+switched off, and that a report never describes an upstream model as a
+HONEY-trained one.
