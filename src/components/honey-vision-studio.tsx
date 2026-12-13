@@ -230,7 +230,7 @@ export function HoneyVisionStudio() {
 
   return (
     <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)] lg:items-start">
-      <Card className="glass-panel animate-rise rounded-2xl border-0 lg:sticky lg:top-24">
+      <Card className="animate-rise rounded-3xl border-0 bg-transparent shadow-none lg:sticky lg:top-8">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <span className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">
@@ -239,15 +239,13 @@ export function HoneyVisionStudio() {
             Preview
           </CardTitle>
           <CardDescription>
-            HONEY Vision runs a pretrained open-weight video foundation
-            (Wan2.1, Apache-2.0). It runs on the GPU of this machine, on a free
-            GPU Space when there is no GPU here, or on HONEY Core, our own
-            model, which needs only a CPU.
+            An open-weight foundation (Wan2.1, Apache-2.0) on a free GPU, or
+            HONEY Core on this CPU when there is no GPU.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {sourceImage && !videoUrl && (
-            <div className="mb-4 overflow-hidden rounded-xl border border-border/60">
+            <div className="mb-4 overflow-hidden rounded-xl border border-border">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={sourceImage}
@@ -257,7 +255,7 @@ export function HoneyVisionStudio() {
             </div>
           )}
 
-          <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-gradient-to-br from-muted/70 via-muted/30 to-background">
+          <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-3xl border border-border bg-neutral-950 shadow-sm">
             {videoUrl ? (
               <video
                 src={videoUrl}
@@ -266,26 +264,28 @@ export function HoneyVisionStudio() {
                 className="max-h-full w-full object-contain"
               />
             ) : (
-              <div className="flex flex-col items-center gap-3 px-6 text-center text-muted-foreground">
+              <div className="flex flex-col items-center gap-4 px-6 text-center">
                 <div
-                  className={`grid size-14 place-items-center rounded-2xl border border-border/60 bg-card/70 ${
+                  className={`grid size-16 place-items-center rounded-full border border-white/10 bg-white/5 text-white/50 ${
                     isLoading ? "animate-pulse" : ""
                   }`}
                 >
                   {isLoading ? (
-                    <Loader2 className="size-6 animate-spin" />
+                    <Loader2 className="size-7 animate-spin" />
                   ) : (
-                    <Film className="size-6" />
+                    <Film className="size-7" />
                   )}
                 </div>
-                <p className="text-sm font-medium text-foreground">
-                  {isLoading ? "Sampling the foundation model…" : "Your clip appears here"}
-                </p>
-                <p className="text-xs">
-                  {isLoading
-                    ? "This takes a few minutes on a free GPU."
-                    : "Write a prompt, or upload a frame to animate."}
-                </p>
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-white/90">
+                    {isLoading ? "Sampling the foundation model…" : "Your clip appears here"}
+                  </p>
+                  <p className="max-w-xs text-xs leading-relaxed text-white/50">
+                    {isLoading
+                      ? "This takes a few minutes on a free GPU."
+                      : "Write a prompt, or upload a frame to animate."}
+                  </p>
+                </div>
               </div>
             )}
           </div>
@@ -305,7 +305,7 @@ export function HoneyVisionStudio() {
           )}
 
           {videoUrl && (
-            <div className="glass-panel-strong mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
+            <div className="surface-raised mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Film className="size-4" aria-hidden />
                 honey-vision.mp4
@@ -343,7 +343,7 @@ export function HoneyVisionStudio() {
         </CardContent>
       </Card>
 
-      <Card className="glass-panel animate-rise rounded-2xl border-0">
+      <Card className="surface-card animate-rise rounded-3xl border-0">
         <CardHeader>
           <CardTitle>Prompt</CardTitle>
           <CardDescription>

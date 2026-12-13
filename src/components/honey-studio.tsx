@@ -238,10 +238,10 @@ export function HoneyStudio() {
       {/* ---------------------------------------------------------------- */}
       {/* Preview                                                          */}
       {/* ---------------------------------------------------------------- */}
-      <section className="glass-panel animate-rise flex flex-col gap-4 rounded-2xl p-4 sm:p-5 lg:sticky lg:top-24">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section className="animate-rise flex flex-col gap-3 lg:sticky lg:top-8">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-2">
-            <span className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">
+            <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
               <Film className="size-4" aria-hidden />
             </span>
             <div>
@@ -266,7 +266,7 @@ export function HoneyStudio() {
           )}
         </div>
 
-        <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-border/60 bg-gradient-to-br from-muted/70 via-muted/30 to-background">
+        <div className="relative aspect-video w-full overflow-hidden rounded-3xl border border-border bg-neutral-950 shadow-sm">
           {videoUrl ? (
             <video
               src={videoUrl}
@@ -275,24 +275,24 @@ export function HoneyStudio() {
               className="size-full object-contain"
             />
           ) : (
-            <div className="flex size-full flex-col items-center justify-center gap-3 px-6 text-center">
+            <div className="flex size-full flex-col items-center justify-center gap-4 px-6 text-center">
               <div
                 className={cn(
-                  "grid size-14 place-items-center rounded-2xl border border-border/60 bg-card/70 text-muted-foreground",
+                  "grid size-16 place-items-center rounded-full border border-white/10 bg-white/5 text-white/50",
                   isLoading && "animate-pulse",
                 )}
               >
                 {isLoading ? (
-                  <Loader2 className="size-6 animate-spin" />
+                  <Loader2 className="size-7 animate-spin" />
                 ) : (
-                  <Clapperboard className="size-6" />
+                  <Clapperboard className="size-7" />
                 )}
               </div>
               <div className="space-y-1">
-                <p className="text-sm font-medium">
+                <p className="text-sm font-medium text-white/90">
                   {isLoading ? "Generating frames…" : "Your clip appears here"}
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p className="max-w-xs text-xs leading-relaxed text-white/50">
                   {isLoading
                     ? "Sampling the diffusion process on CPU — this can take a moment."
                     : "Describe a scene and press Generate. Start with a suggestion."}
@@ -342,7 +342,7 @@ export function HoneyStudio() {
         )}
 
         {videoUrl && (
-          <div className="glass-panel-strong flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
+          <div className="surface-raised flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
             <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
               <Film className="size-4 shrink-0" aria-hidden />
               <span className="truncate">
@@ -370,9 +370,9 @@ export function HoneyStudio() {
       {/* ---------------------------------------------------------------- */}
       {/* Controls                                                         */}
       {/* ---------------------------------------------------------------- */}
-      <section className="glass-panel animate-rise flex flex-col gap-5 rounded-2xl p-4 sm:p-5">
+      <section className="surface-card animate-rise flex flex-col gap-5 rounded-3xl p-5 sm:p-6">
         <div className="flex items-center gap-2">
-          <span className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">
+          <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
             <Cpu className="size-4" aria-hidden />
           </span>
           <div>
@@ -410,8 +410,10 @@ export function HoneyStudio() {
           </Alert>
         )}
 
-        <div className="space-y-2">
-          <FieldLabel htmlFor="honey-prompt">Describe your scene</FieldLabel>
+        <div className="composer space-y-3 rounded-2xl p-3">
+          <Label htmlFor="honey-prompt" className="sr-only">
+            Describe your scene
+          </Label>
           <Textarea
             id="honey-prompt"
             value={prompt}
@@ -422,10 +424,39 @@ export function HoneyStudio() {
                 setError(null);
               }
             }}
+            onKeyDown={(event) => {
+              if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                event.preventDefault();
+                if (!isLoading) void generate();
+              }
+            }}
             placeholder="A basketball player dunks at the hoop, wide shot, slow motion"
             rows={4}
-            className="resize-none text-base"
+            className="min-h-24 resize-none border-0 bg-transparent px-1 text-base shadow-none focus-visible:ring-0 dark:bg-transparent"
           />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+            <span className="text-[11px] text-muted-foreground">
+              ⌘/Ctrl + Enter to generate
+            </span>
+            <Button
+              size="sm"
+              className="rounded-full px-4"
+              onClick={generate}
+              disabled={isLoading}
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  Generating
+                </>
+              ) : (
+                <>
+                  <Play className="size-4" />
+                  {sourceImage ? "Animate" : "Generate"}
+                </>
+              )}
+            </Button>
+          </div>
           <div className="flex flex-wrap gap-1.5">
             {SUGGESTIONS.map((suggestion) => (
               <button
@@ -433,7 +464,7 @@ export function HoneyStudio() {
                 type="button"
                 onClick={() => setPrompt(suggestion)}
                 disabled={isLoading}
-                className="rounded-full border border-border/70 bg-card/50 px-2.5 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-foreground disabled:opacity-50"
+                className="rounded-full border border-border/70 bg-card px-2.5 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-foreground disabled:opacity-50"
               >
                 {suggestion.length > 34
                   ? `${suggestion.slice(0, 34)}…`
@@ -446,7 +477,7 @@ export function HoneyStudio() {
         <div className="space-y-2">
           <FieldLabel htmlFor="honey-image">Start from an image (optional)</FieldLabel>
           {sourceImage ? (
-            <div className="relative overflow-hidden rounded-xl border border-border/60">
+            <div className="relative overflow-hidden rounded-xl border border-border">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={sourceImage}
@@ -548,7 +579,7 @@ export function HoneyStudio() {
           <CollapsibleTrigger asChild>
             <button
               type="button"
-              className="flex w-full items-center justify-between rounded-lg border border-border/60 bg-card/40 px-3 py-2 text-sm font-medium transition-colors hover:bg-muted/50"
+              className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium transition-colors hover:bg-muted/50"
             >
               Fine controls
               <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
@@ -620,24 +651,6 @@ export function HoneyStudio() {
           </CollapsibleContent>
         </Collapsible>
 
-        <Button
-          size="lg"
-          className="w-full shadow-sm"
-          onClick={generate}
-          disabled={isLoading}
-        >
-          {isLoading ? (
-            <>
-              <Loader2 className="size-4 animate-spin" />
-              Generating…
-            </>
-          ) : (
-            <>
-              <Play className="size-4" />
-              {sourceImage ? "Animate the image" : "Generate video"}
-            </>
-          )}
-        </Button>
       </section>
     </div>
   );

@@ -1,92 +1,144 @@
-import { Clapperboard, Cpu, Sparkles, Wand2 } from "lucide-react";
+"use client";
 
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useState } from "react";
+import {
+  Clapperboard,
+  Cpu,
+  Film,
+  ShieldCheck,
+  Sparkles,
+  Wand2,
+} from "lucide-react";
+
 import { HoneyStudio } from "@/components/honey-studio";
 import { HoneyVisionStudio } from "@/components/honey-vision-studio";
 import { VideoStudio } from "@/components/video-studio";
+import { cn } from "@/lib/utils";
 
-const HIGHLIGHTS = [
-  { icon: Sparkles, label: "Text to video" },
-  { icon: Wand2, label: "Image to video" },
-  { icon: Clapperboard, label: "Cinematic camera" },
-  { icon: Cpu, label: "Runs on your machine" },
+type StudioKey = "vision" | "honey" | "browser";
+
+const STUDIOS: {
+  key: StudioKey;
+  label: string;
+  blurb: string;
+  icon: typeof Wand2;
+  title: string;
+  description: string;
+}[] = [
+  {
+    key: "vision",
+    label: "HONEY Vision",
+    blurb: "Open-weight foundation",
+    icon: Wand2,
+    title: "Create a clip",
+    description:
+      "Describe a shot, or start from a single image. HONEY Vision runs an open-weight video foundation and returns a clip in a few minutes.",
+  },
+  {
+    key: "honey",
+    label: "HONEY model",
+    blurb: "Our own model, on CPU",
+    icon: Cpu,
+    title: "HONEY, from scratch",
+    description:
+      "Every frame synthesised by our own model. Smaller and slower than the foundation, and fully local.",
+  },
+  {
+    key: "browser",
+    label: "Browser studio",
+    blurb: "Instant, no model",
+    icon: Clapperboard,
+    title: "Instant motion",
+    description:
+      "A motion-graphics renderer that runs entirely in the tab. Nothing to download, nothing to wait for.",
+  },
 ];
 
-/**
- * The HONEY workbench.
- *
- * It lives in a component rather than in the page so that the page in
- * this app and the page in the HONEY repository itself are the same
- * studio, rather than two copies that drift apart.
- */
 export function HoneyHome() {
+  const [active, setActive] = useState<StudioKey>("vision");
+  const studio = STUDIOS.find((item) => item.key === active) ?? STUDIOS[0];
+
   return (
-    <div className="app-backdrop min-h-screen px-4 py-10 sm:px-8 sm:py-14">
-      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8">
-        <header className="animate-rise flex flex-col gap-5">
-          <span className="surface-soft inline-flex w-fit items-center gap-2 rounded-full px-3 py-1 text-xs font-medium text-muted-foreground">
-            <span className="relative flex size-2">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-              <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
-            </span>
-            Studio ready — no API keys required
+    <div className="app-shell flex min-h-screen flex-col lg:flex-row">
+      {/* ---------------------------------------------------------------- */}
+      {/* Sidebar                                                          */}
+      {/* ---------------------------------------------------------------- */}
+      <aside className="sticky top-0 z-30 flex shrink-0 items-center gap-3 border-b border-border bg-card/90 px-4 py-3 backdrop-blur lg:h-screen lg:w-64 lg:flex-col lg:items-stretch lg:border-b-0 lg:border-r lg:px-3 lg:py-5">
+        <div className="flex items-center gap-2.5 lg:px-2 lg:pb-5">
+          <span className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+            <Film className="size-5" aria-hidden />
           </span>
-
-          <div className="flex flex-col gap-3">
-            <h1 className="text-gradient text-4xl font-semibold tracking-tight sm:text-5xl">
-              HONEY Video Studio
-            </h1>
-            <p className="max-w-2xl text-balance text-base leading-relaxed text-muted-foreground sm:text-lg">
-              Turn a sentence or a single image into a moving clip. Render an
-              animation in your browser, generate every frame from scratch with
-              HONEY, or animate a frame with HONEY Vision — nothing leaves this
-              device.
-            </p>
+          <div className="leading-tight">
+            <p className="text-sm font-semibold tracking-tight">HONEY Studio</p>
+            <p className="text-[11px] text-muted-foreground">AI video workbench</p>
           </div>
+        </div>
 
-          <ul className="flex flex-wrap gap-2">
-            {HIGHLIGHTS.map(({ icon: Icon, label }) => (
-              <li
-                key={label}
-                className="glass-panel flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground"
-              >
-                <Icon className="size-3.5" aria-hidden />
-                {label}
-              </li>
-            ))}
-          </ul>
+        <nav
+          aria-label="Studios"
+          className="ml-auto flex items-center gap-1 overflow-x-auto lg:ml-0 lg:flex-col lg:items-stretch lg:gap-1"
+        >
+          {STUDIOS.map(({ key, label, blurb, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActive(key)}
+              aria-current={active === key ? "page" : undefined}
+              className={cn(
+                "nav-item whitespace-nowrap",
+                active === key && "nav-item-active",
+              )}
+            >
+              <Icon className="size-4 shrink-0" aria-hidden />
+              <span className="flex flex-col items-start leading-tight">
+                <span>{label}</span>
+                <span className="hidden text-[11px] font-normal opacity-70 lg:block">
+                  {blurb}
+                </span>
+              </span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="mt-auto hidden lg:block">
+          <div className="surface-soft flex items-start gap-2.5 rounded-xl p-3">
+            <ShieldCheck
+              className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+              aria-hidden
+            />
+            <div className="space-y-0.5">
+              <p className="text-xs font-medium">Private by default</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                No API keys. Clips are generated here and handed straight back
+                to your browser.
+              </p>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* ---------------------------------------------------------------- */}
+      {/* Main                                                             */}
+      {/* ---------------------------------------------------------------- */}
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
+        <header className="animate-rise flex flex-col gap-2">
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <Sparkles className="size-3.5" aria-hidden />
+            {studio.label}
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            {studio.title}
+          </h1>
+          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            {studio.description}
+          </p>
         </header>
 
-        <Tabs defaultValue="vision" className="gap-6">
-          <div className="glass-tabbar sticky top-3 z-20 w-fit max-w-full overflow-x-auto rounded-2xl p-1.5">
-            <TabsList className="bg-transparent">
-              <TabsTrigger value="vision" className="gap-1.5 px-3">
-                <Wand2 className="size-4" aria-hidden />
-                HONEY Vision
-              </TabsTrigger>
-              <TabsTrigger value="honey" className="gap-1.5 px-3">
-                <Cpu className="size-4" aria-hidden />
-                HONEY model
-              </TabsTrigger>
-              <TabsTrigger value="studio" className="gap-1.5 px-3">
-                <Clapperboard className="size-4" aria-hidden />
-                Browser studio
-              </TabsTrigger>
-            </TabsList>
-          </div>
-
-          <TabsContent value="vision">
-            <HoneyVisionStudio />
-          </TabsContent>
-
-          <TabsContent value="honey">
-            <HoneyStudio />
-          </TabsContent>
-
-          <TabsContent value="studio">
-            <VideoStudio />
-          </TabsContent>
-        </Tabs>
+        <div key={active} className="animate-rise">
+          {active === "vision" && <HoneyVisionStudio />}
+          {active === "honey" && <HoneyStudio />}
+          {active === "browser" && <VideoStudio />}
+        </div>
       </main>
     </div>
   );

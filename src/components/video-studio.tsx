@@ -105,7 +105,7 @@ export function VideoStudio() {
 
   return (
     <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)] lg:items-start">
-      <Card className="glass-panel animate-rise rounded-2xl border-0 lg:sticky lg:top-24">
+      <Card className="animate-rise rounded-3xl border-0 bg-transparent shadow-none lg:sticky lg:top-8">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Film className="size-4" />
@@ -116,7 +116,7 @@ export function VideoStudio() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-gradient-to-br from-muted/70 via-muted/30 to-background">
+          <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-3xl border border-border bg-neutral-950 shadow-sm">
             {videoUrl ? (
               <video
                 src={videoUrl}
@@ -125,9 +125,11 @@ export function VideoStudio() {
                 className="max-h-full w-full object-contain"
               />
             ) : (
-              <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
-                <Film className="size-8" />
-                <p className="text-sm">
+              <div className="flex flex-col items-center gap-3 text-center text-white/60">
+                <span className="grid size-16 place-items-center rounded-full border border-white/10 bg-white/5">
+                  <Film className="size-7" />
+                </span>
+                <p className="text-sm text-white/80">
                   {isRecording
                     ? "Recording…"
                     : "Your generated video will appear here."}
@@ -153,7 +155,7 @@ export function VideoStudio() {
           )}
 
           {videoUrl && (
-            <div className="glass-panel-strong mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
+            <div className="surface-raised mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Film className="size-4" aria-hidden />
                 video-studio.webm
@@ -176,7 +178,7 @@ export function VideoStudio() {
         </CardContent>
       </Card>
 
-      <Card className="glass-panel animate-rise rounded-2xl border-0">
+      <Card className="surface-card animate-rise rounded-3xl border-0">
         <CardHeader>
           <CardTitle>Generate</CardTitle>
           <CardDescription>

@@ -43,73 +43,75 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* Google AI Studio / Flow inspired palette: a calm grey canvas,
+   white surfaces, one confident blue for the single primary action. */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --radius: 0.75rem;
+  --background: oklch(0.968 0.006 247);
+  --foreground: oklch(0.22 0.012 250);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.22 0.012 250);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.22 0.012 250);
+  --primary: oklch(0.556 0.196 258);
+  --primary-foreground: oklch(0.995 0.002 250);
+  --secondary: oklch(0.955 0.008 247);
+  --secondary-foreground: oklch(0.32 0.02 255);
+  --muted: oklch(0.955 0.008 247);
+  --muted-foreground: oklch(0.52 0.014 250);
+  --accent: oklch(0.944 0.022 255);
+  --accent-foreground: oklch(0.38 0.09 258);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --border: oklch(0.912 0.008 250);
+  --input: oklch(0.93 0.008 250);
+  --ring: oklch(0.62 0.16 258);
+  --chart-1: oklch(0.556 0.196 258);
+  --chart-2: oklch(0.66 0.16 160);
+  --chart-3: oklch(0.72 0.16 60);
+  --chart-4: oklch(0.6 0.22 300);
+  --chart-5: oklch(0.62 0.2 20);
+  --sidebar: oklch(0.985 0.003 247);
+  --sidebar-foreground: oklch(0.28 0.012 250);
+  --sidebar-primary: oklch(0.556 0.196 258);
+  --sidebar-primary-foreground: oklch(0.995 0.002 250);
+  --sidebar-accent: oklch(0.944 0.022 255);
+  --sidebar-accent-foreground: oklch(0.4 0.1 258);
+  --sidebar-border: oklch(0.912 0.008 250);
+  --sidebar-ring: oklch(0.62 0.16 258);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --background: oklch(0.18 0.008 255);
+  --foreground: oklch(0.955 0.004 250);
+  --card: oklch(0.235 0.01 255);
+  --card-foreground: oklch(0.955 0.004 250);
+  --popover: oklch(0.235 0.01 255);
+  --popover-foreground: oklch(0.955 0.004 250);
+  --primary: oklch(0.7 0.16 258);
+  --primary-foreground: oklch(0.16 0.02 255);
+  --secondary: oklch(0.29 0.012 255);
+  --secondary-foreground: oklch(0.94 0.004 250);
+  --muted: oklch(0.29 0.012 255);
+  --muted-foreground: oklch(0.72 0.012 250);
+  --accent: oklch(0.32 0.04 258);
+  --accent-foreground: oklch(0.9 0.04 255);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.62 0.14 258);
+  --chart-1: oklch(0.7 0.16 258);
+  --chart-2: oklch(0.72 0.15 160);
+  --chart-3: oklch(0.78 0.15 70);
+  --chart-4: oklch(0.7 0.2 300);
+  --chart-5: oklch(0.7 0.19 20);
+  --sidebar: oklch(0.2 0.01 255);
+  --sidebar-foreground: oklch(0.94 0.004 250);
+  --sidebar-primary: oklch(0.7 0.16 258);
+  --sidebar-primary-foreground: oklch(0.16 0.02 255);
+  --sidebar-accent: oklch(0.32 0.04 258);
+  --sidebar-accent-foreground: oklch(0.9 0.04 255);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar-ring: oklch(0.62 0.14 258);
 }
 
 @layer base {
@@ -125,82 +127,94 @@
 }
 
 /* ------------------------------------------------------------------
-   Glass surfaces.
+   Surfaces.
 
-   The studio sits on a soft, slowly drifting colour field and the
-   panels are translucent over it. The blur is what makes the depth
-   read; the border is what keeps a translucent panel legible. Both
-   fall back gracefully: a browser without backdrop-filter gets a
-   near-opaque panel rather than unreadable text.
+   The canvas is a calm grey and the panels are plain white cards with a
+   hairline border, the way a generation tool should look: the content is
+   the colour, not the chrome. `.glass-panel` and friends are kept as
+   aliases so existing screens restyle without being rewritten.
    ------------------------------------------------------------------ */
 
 @layer utilities {
-  .app-backdrop {
-    position: relative;
-    isolation: isolate;
+  .app-shell {
+    min-height: 100vh;
     background-color: var(--background);
   }
 
-  .app-backdrop::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      radial-gradient(
-        42rem 42rem at 12% -8%,
-        color-mix(in oklch, var(--primary) 26%, transparent),
-        transparent 70%
-      ),
-      radial-gradient(
-        38rem 38rem at 92% 6%,
-        color-mix(in oklch, var(--chart-2) 22%, transparent),
-        transparent 68%
-      ),
-      radial-gradient(
-        46rem 40rem at 50% 108%,
-        color-mix(in oklch, var(--chart-4) 18%, transparent),
-        transparent 70%
-      );
-    filter: saturate(1.1);
-    animation: backdrop-drift 26s ease-in-out infinite alternate;
+  .surface-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: 0 1px 2px 0 color-mix(in oklch, var(--foreground) 6%, transparent);
   }
 
-  .glass-panel {
-    border: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
-    background: color-mix(in oklch, var(--card) 62%, transparent);
-    backdrop-filter: blur(18px) saturate(1.25);
-    -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  .surface-raised {
+    background: var(--card);
+    border: 1px solid var(--border);
     box-shadow:
-      0 1px 0 0 color-mix(in oklch, white 22%, transparent) inset,
-      0 18px 50px -22px color-mix(in oklch, var(--foreground) 45%, transparent);
+      0 1px 2px 0 color-mix(in oklch, var(--foreground) 6%, transparent),
+      0 12px 32px -20px color-mix(in oklch, var(--foreground) 30%, transparent);
   }
 
-  .glass-panel-strong {
-    border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
-    background: color-mix(in oklch, var(--card) 78%, transparent);
-    backdrop-filter: blur(26px) saturate(1.3);
-    -webkit-backdrop-filter: blur(26px) saturate(1.3);
+  .composer {
+    background: var(--card);
+    border: 1px solid var(--border);
     box-shadow:
-      0 1px 0 0 color-mix(in oklch, white 26%, transparent) inset,
-      0 24px 60px -24px color-mix(in oklch, var(--foreground) 50%, transparent);
+      0 1px 2px 0 color-mix(in oklch, var(--foreground) 6%, transparent),
+      0 20px 48px -28px color-mix(in oklch, var(--foreground) 35%, transparent);
   }
 
-  .glass-tabbar {
-    border: 1px solid color-mix(in oklch, var(--border) 65%, transparent);
-    background: color-mix(in oklch, var(--card) 55%, transparent);
-    backdrop-filter: blur(20px) saturate(1.3);
-    -webkit-backdrop-filter: blur(20px) saturate(1.3);
-    box-shadow: 0 10px 30px -18px color-mix(in oklch, var(--foreground) 45%, transparent);
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    border-radius: 9999px;
+    padding: 0.55rem 0.9rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--sidebar-foreground);
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .nav-item:hover {
+    background: var(--muted);
+  }
+
+  .nav-item-active {
+    background: var(--sidebar-accent);
+    color: var(--sidebar-accent-foreground);
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    padding: 0.3rem 0.7rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .chip:hover {
+    border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+    color: var(--foreground);
+  }
+
+  .chip-active {
+    border-color: color-mix(in oklch, var(--primary) 55%, var(--border));
+    background: color-mix(in oklch, var(--primary) 10%, var(--card));
+    color: color-mix(in oklch, var(--primary) 80%, var(--foreground));
   }
 
   .text-gradient {
     background-image: linear-gradient(
       100deg,
-      var(--foreground) 10%,
-      color-mix(in oklch, var(--chart-2) 80%, var(--foreground)) 55%,
-      color-mix(in oklch, var(--chart-4) 85%, var(--foreground)) 92%
+      var(--foreground) 5%,
+      color-mix(in oklch, var(--primary) 70%, var(--foreground)) 60%,
+      color-mix(in oklch, var(--chart-4) 60%, var(--foreground)) 95%
     );
     background-clip: text;
     -webkit-background-clip: text;
@@ -208,49 +222,56 @@
   }
 
   .surface-soft {
-    background: color-mix(in oklch, var(--muted) 55%, transparent);
-    border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+    background: var(--muted);
+    border: 1px solid var(--border);
   }
 
   .animate-rise {
-    animation: rise-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: rise-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   .animate-shimmer {
     background-size: 200% 100%;
     animation: shimmer 2.4s linear infinite;
   }
+
+  /* Aliases kept for the screens that still name the old surfaces. */
+  .glass-panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: 0 1px 2px 0 color-mix(in oklch, var(--foreground) 6%, transparent);
+  }
+
+  .glass-panel-strong {
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow:
+      0 1px 2px 0 color-mix(in oklch, var(--foreground) 6%, transparent),
+      0 12px 32px -20px color-mix(in oklch, var(--foreground) 30%, transparent);
+  }
+
+  .glass-tabbar {
+    background: var(--card);
+    border: 1px solid var(--border);
+  }
+
+  .app-backdrop {
+    min-height: 100vh;
+    background-color: var(--background);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-backdrop::before,
   .animate-rise,
   .animate-shimmer {
     animation: none !important;
   }
 }
 
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass-panel,
-  .glass-panel-strong,
-  .glass-tabbar {
-    background: var(--card);
-  }
-}
-
-@keyframes backdrop-drift {
-  from {
-    transform: translate3d(-2%, -1%, 0) scale(1);
-  }
-  to {
-    transform: translate3d(2%, 2%, 0) scale(1.06);
-  }
-}
-
 @keyframes rise-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
