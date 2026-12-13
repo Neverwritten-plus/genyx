@@ -56,13 +56,37 @@ def load_image(source: str):
     return Image.open(source).convert("RGB")
 
 
+def core_status() -> dict:
+    """Whether the local HONEY Core model can be sampled on this machine.
+
+    HONEY Core is trained from scratch and runs on a CPU, so it is the path
+    that still works on a machine with no GPU at all. It is reported here so
+    the Vision tab can offer it rather than offering nothing.
+    """
+
+    try:
+        from honey.runner import status as core
+
+        state = core()
+    except Exception:  # pragma: no cover - the core package is always present
+        return {"ready": False}
+
+    return {
+        "ready": bool(state.get("ready")),
+        "vaeCheckpoint": bool(state.get("vaeCheckpoint")),
+        "diffusionCheckpoint": bool(state.get("diffusionCheckpoint")),
+        "training": state.get("training", {}),
+    }
+
+
 def status() -> dict:
     """Describe whether HONEY Vision can run here, and why not if it cannot.
 
-    There are two ways to get a clip. The local one needs a CUDA GPU and a
+    There are three ways to get a clip. The local one needs a CUDA GPU and a
     local copy of the foundation weights. The remote one hands the job to a
-    free GPU Space over HTTP, which needs neither, so it is reported as
-    well: a machine with no GPU is not a machine that cannot make video.
+    free GPU Space over HTTP, which needs neither. The third is HONEY Core,
+    our own model, which runs on a CPU. All three are reported, because a
+    machine with no GPU is not a machine that cannot make video.
     """
 
     model_dir = local_model_dir()
@@ -87,10 +111,12 @@ def status() -> dict:
         "qualities": describe_qualities(),
         "defaultModel": get_config("wan-1.3b-t2v").repo_id,
         "remote": remote_status(),
+        "core": core_status(),
         "note": (
             "HONEY Vision runs a pretrained open-weight video foundation. "
             "It needs a CUDA GPU and a local copy of the weights to run "
-            "locally; without them it runs on a free GPU Space instead. "
+            "locally; without them it runs on a free GPU Space instead, or "
+            "on HONEY Core, our own model, which needs only a CPU. "
             "See honey_vision/README.md."
         ),
     }

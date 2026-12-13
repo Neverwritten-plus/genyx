@@ -260,16 +260,29 @@ are reported next to them, because they are the ones a viewer sees.
 Measured over the real GPU clips in `outputs/remote/` with the `cinematic`
 preset, at the native resolution:
 
-| | motion | sharpness | temporal consistency |
-|---|---|---|---|
-| raw | 13.17 | 3.93 | 0.9672 |
-| refined | 12.41 | 3.99 | 0.9690 |
-| change | −0.76 | +0.06 | +0.0019 |
+| | motion (moving pixels) | sharpness | flicker | temporal consistency |
+|---|---|---|---|---|
+| raw | 0.5568 | 3.929 | 0.00214 | 0.9672 |
+| refined | 0.5499 | 3.977 | 0.00212 | 0.9635 |
+| change | −0.0069 | +0.048 | −0.00002 | −0.0037 |
 
-That is a small improvement and it is honest to say so: the pass trades a
-little motion for a little sharpness and a little steadiness. A refinement
-that claimed to have added detail to a clip would be claiming something the
-numbers do not support.
+The metrics are chosen so that a grade cannot pass as an improvement:
+
+* **motion** is measured over the pixels that genuinely move, on a clip
+  whose brightness and contrast have been normalised away. A contrast boost
+  makes every pixel different and used to look like motion.
+* **flicker** is measured over the pixels that never move, on a blurred
+  clip. Grain and sensor noise used to look like flicker.
+
+So the numbers say what actually happened: the pass adds a little
+sharpness and removes a little flicker, and it pays for that with a little
+motion and a little steadiness. A refinement that claimed to have added
+detail to a clip would be claiming something the numbers do not support.
+
+The motion figure is the fraction of the clip's contrast that moves, so it
+is dimensionless and comparable between clips; the older "motion over all
+pixels" figure is still reported in the JSON as `motion_all_pixels` for
+anyone who wants it.
 
 The measurement can be reproduced without a GPU at all, because it only
 needs clips that already exist:
@@ -459,6 +472,23 @@ python3 -m honey_vision.remote_run --space upsampler/wan-2-2-5b-video --suite st
 When the quota is gone the Space says so, and that message is passed on
 rather than being flattened into "no video path", because the two failures
 need completely different responses.
+
+#### One clip, for the web app
+
+The benchmark above generates a whole suite, which is what a measurement
+wants. The web app wants one clip for one prompt, so there is a separate
+entry point for that:
+
+```bash
+python3 -m honey_vision.space_generate \
+    --prompt "a basketball player drives to the hoop and dunks" \
+    --output clip.mp4
+```
+
+The web app calls it through `POST /api/honey-vision/space`, and the tab
+falls back to it automatically when the machine has no GPU. The clip it
+returns says where it was made — the Space, the upstream weights and the
+hardware — because a clip that cannot say where it ran is not evidence.
 
 ## Acceptance: turning a run into a verdict
 

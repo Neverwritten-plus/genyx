@@ -46,6 +46,15 @@ interface VisionState {
     weights?: string;
     error?: string;
   };
+  core?: {
+    ready: boolean;
+    vaeCheckpoint?: boolean;
+    diffusionCheckpoint?: boolean;
+    training?: {
+      vae?: { running: boolean; step: number; loss: number | null };
+      diffusion?: { running: boolean; step: number; loss: number | null };
+    };
+  };
   note?: string;
   error?: string;
 }
@@ -83,7 +92,7 @@ export function HoneyVisionStudio() {
   const [usedPrompt, setUsedPrompt] = useState<string | null>(null);
   const [usedWhere, setUsedWhere] = useState<string | null>(null);
   const [sourceImage, setSourceImage] = useState<string | null>(null);
-  const [backend, setBackend] = useState<"local" | "remote">("local");
+  const [backend, setBackend] = useState<"local" | "remote" | "core">("local");
   const fileInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -94,7 +103,8 @@ export function HoneyVisionStudio() {
         if (cancelled) return;
         setModel(data);
         // A machine with no GPU is not a machine that cannot make video, so
-        // the free GPU path is chosen for it automatically.
+        // the free GPU path is chosen for it automatically, and the local
+        // HONEY model when the free GPU is out of quota.
         if (!data.ready && (data.remote?.available ?? false)) {
           setBackend("remote");
         }
@@ -144,7 +154,11 @@ export function HoneyVisionStudio() {
 
     try {
       const endpoint =
-        backend === "remote" ? "/api/honey-vision/space" : "/api/honey-vision";
+        backend === "remote"
+          ? "/api/honey-vision/space"
+          : backend === "core"
+            ? "/api/honey"
+            : "/api/honey-vision";
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -156,6 +170,7 @@ export function HoneyVisionStudio() {
           guidance,
           seed,
           image: sourceImage ?? "",
+          ...(backend === "core" ? { frames: 24, fps: 12, scale: 4 } : {}),
         }),
       });
 
@@ -168,6 +183,7 @@ export function HoneyVisionStudio() {
       if (effective) setUsedPrompt(effective);
       const where = response.headers.get("X-Honey-Where");
       if (where) setUsedWhere(where);
+      else if (backend === "core") setUsedWhere("HONEY, our own model, on this machine");
 
       const blob = await response.blob();
       if (videoUrl) URL.revokeObjectURL(videoUrl);
@@ -195,8 +211,10 @@ export function HoneyVisionStudio() {
   const isLoading = status === "loading";
   const localReady = model !== null && model.ready;
   const remoteReady = model !== null && (model.remote?.available ?? false);
-  const unavailable = model !== null && !localReady && !remoteReady;
-  const canGenerate = backend === "remote" ? remoteReady : localReady;
+  const coreReady = model !== null && (model.core?.ready ?? false);
+  const unavailable = model !== null && !localReady && !remoteReady && !coreReady;
+  const canGenerate =
+    backend === "remote" ? remoteReady : backend === "core" ? coreReady : localReady;
 
   return (
     <div className="grid w-full max-w-5xl gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -208,8 +226,9 @@ export function HoneyVisionStudio() {
           </CardTitle>
           <CardDescription>
             HONEY Vision runs a pretrained open-weight video foundation
-            (Wan2.1, Apache-2.0) with a LoRA adapter on top. It needs a CUDA
-            GPU, so a clip takes minutes rather than seconds.
+            (Wan2.1, Apache-2.0). It runs on the GPU of this machine, on a free
+            GPU Space when there is no GPU here, or on HONEY Core, our own
+            model, which needs only a CPU.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -313,7 +332,7 @@ export function HoneyVisionStudio() {
               <Select
                 value={backend}
                 onValueChange={(value) =>
-                  setBackend(value as "local" | "remote")
+                  setBackend(value as "local" | "remote" | "core")
                 }
                 disabled={isLoading}
               >
@@ -327,12 +346,17 @@ export function HoneyVisionStudio() {
                   <SelectItem value="remote" disabled={!remoteReady}>
                     A free GPU {remoteReady ? "" : "(unreachable)"}
                   </SelectItem>
+                  <SelectItem value="core" disabled={!coreReady}>
+                    HONEY Core {coreReady ? "" : "(still training)"}
+                  </SelectItem>
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
                 {backend === "remote"
                   ? `The clip is generated on ${model?.remote?.space ?? "a free GPU Space"} and comes back to the browser. The weights are the upstream open ones, unmodified.`
-                  : "The foundation model runs locally on the GPU of this machine."}
+                  : backend === "core"
+                    ? "HONEY, our own model, runs on the CPU of this machine. Every frame is synthesised from scratch."
+                    : "The foundation model runs locally on the GPU of this machine."}
               </p>
             </div>
           )}
