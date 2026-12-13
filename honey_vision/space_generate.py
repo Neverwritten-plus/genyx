@@ -39,6 +39,40 @@ TOKEN_ENV = "HONEY_RUN_TOKEN"
 TIMEOUT = 1800
 
 
+def refine_remote_clip(path: str | Path, quality: str) -> dict:
+    """Run the second pass over a clip that came back from a Space.
+
+    The Space produces the clip; the second pass is what a clip looks like
+    when it has been stabilised, sharpened and graded, and it is applied
+    here so that a free GPU clip and a local one are finished the same way.
+    The plan that was used is returned, so the report says what was done
+    rather than asserting that it was done.
+    """
+
+    from honey.media import write_video
+
+    from .evaluate import load_clips
+    from .quality import get_quality
+    from .refine import refine_clip
+
+    try:
+        plan = get_quality(quality).plan
+    except KeyError:
+        return {"applied": False, "reason": f"unknown quality {quality!r}"}
+
+    if plan.is_identity():
+        return {"applied": False, "reason": "this quality asks for no second pass"}
+
+    try:
+        frames = load_clips([Path(path)])[0]
+        refined = refine_clip(frames, plan)
+        write_video(path, refined, fps=16)
+    except Exception as error:  # a second pass must never lose a good clip
+        return {"applied": False, "reason": str(error)[:200]}
+
+    return {"applied": True, "plan": plan.as_dict()}
+
+
 def generate_clip(
     prompt: str,
     output: str | Path,
@@ -53,6 +87,7 @@ def generate_clip(
     negative_prompt: str = "",
     start_image: str | Path | None = None,
     token: str = "",
+    quality: str = "standard",
 ) -> dict:
     """Generate one clip on a Space and write it to `output`.
 
@@ -66,6 +101,17 @@ def generate_clip(
     prompt = prompt.strip()
     if not prompt:
         raise ValueError("write a prompt first")
+
+    # The foundation model reads the prompt literally, so a bare sentence
+    # produces a bare result. The prompt engine adds the camera, the light
+    # and the surface, and the negative prompt keeps the cheap artefacts
+    # out. Both are recorded in the report, so what was actually asked for
+    # is never a mystery.
+    from .prompt import default_negative_prompt, describe_prompt, enhance_prompt
+
+    described = describe_prompt(prompt)
+    effective_prompt = enhance_prompt(prompt)
+    effective_negative = default_negative_prompt(negative_prompt)
 
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -87,15 +133,15 @@ def generate_clip(
     values = build_values(
         endpoint,
         {
-            "prompt": prompt,
+            "prompt": effective_prompt,
             "width": width,
             "height": height,
             "frames": frames,
             "steps": steps,
             "guidance": guidance,
             "seed": seed,
-            "negative": negative_prompt,
-            "image": {"path": uploaded} if uploaded else None,
+            "negative": effective_negative,
+            "image": {"path": uploaded} if start_image else None,
             "randomize": False,
             "safe_mode": True,
             "nsfw_loras": False,
@@ -122,9 +168,16 @@ def generate_clip(
     remote_path = _find_video(result)
     remote_space.download_file(space_id, remote_path, output)
 
+    refined = refine_remote_clip(output, quality)
+
     return {
         "path": str(output),
         "prompt": prompt,
+        "effective_prompt": effective_prompt,
+        "negative_prompt": effective_negative,
+        "prompt_profile": described["profile"],
+        "quality": quality,
+        "refine": refined,
         "seed": seed,
         "steps": steps,
         "resolution": [width, height],
@@ -157,6 +210,7 @@ def main() -> None:
     parser.add_argument("--negative-prompt", default="")
     parser.add_argument("--start-image", default=None)
     parser.add_argument("--report", default="")
+    parser.add_argument("--quality", default="standard")
     args = parser.parse_args()
 
     # The token is read from the environment and never from the command line,
@@ -178,6 +232,7 @@ def main() -> None:
             negative_prompt=args.negative_prompt,
             start_image=args.start_image,
             token=token,
+            quality=args.quality,
         )
     except Exception as error:
         # The reason a run failed is the only useful thing about it, so it is

@@ -32,6 +32,7 @@ export async function POST(request: Request) {
     negativePrompt?: string;
     image?: string;
     token?: string;
+    quality?: string;
   };
 
   try {
@@ -52,6 +53,10 @@ export async function POST(request: Request) {
   const negativePrompt = body.negativePrompt?.trim() || "";
   const image = body.image?.trim() || "";
   const token = String(body.token || "").trim();
+  // The quality name is passed through to the second pass that runs over
+  // the clip when it comes back, so a free GPU clip is finished the same
+  // way a local one is.
+  const quality = String(body.quality || "").trim() || "standard";
 
   const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const outputPath = path.join(OUTPUT_DIR, `space_${stamp}.mp4`);
@@ -82,6 +87,7 @@ export async function POST(request: Request) {
       negativePrompt,
       image: image ? imagePath : undefined,
       token,
+      quality,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Generation failed.";
@@ -140,6 +146,7 @@ function runSampler({
   negativePrompt,
   image,
   token,
+  quality,
 }: {
   prompt: string;
   outputPath: string;
@@ -151,6 +158,7 @@ function runSampler({
   negativePrompt: string;
   image?: string;
   token?: string;
+  quality: string;
 }): Promise<void> {
   return new Promise((resolve, reject) => {
     const args = [
@@ -178,6 +186,7 @@ function runSampler({
     if (image) {
       args.push("--start-image", image);
     }
+    args.push("--quality", quality);
 
     // The token is passed in the environment and never on the command line,
     // because a command line is visible to every process on the machine. It

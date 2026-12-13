@@ -176,6 +176,91 @@ class TestGenerateClip(unittest.TestCase):
         self.assertIn("upstream open weights", report["weights"])
         self.assertNotIn("honey", report["weights"].lower())
 
+    def test_the_prompt_is_expanded_before_it_is_sent(self):
+        """A bare sentence renders a bare clip; the engine adds the camera."""
+
+        endpoint = self._endpoint()
+        sent = {}
+
+        def capture(space_id, api_name, values, timeout=1800):
+            sent["values"] = values
+            return [{"video": "/tmp/clip.mp4"}]
+
+        with mock.patch(
+            "honey_vision.remote_space.describe",
+            return_value={"host": "a-space.hf.space", "endpoints": ["generate_video"]},
+        ), mock.patch(
+            "honey_vision.remote_space.find_endpoints",
+            return_value={"generate_video": endpoint},
+        ), mock.patch(
+            "honey_vision.remote_space.run",
+            side_effect=capture,
+        ), mock.patch(
+            "honey_vision.remote_space.download_file",
+            return_value=None,
+        ):
+            report = space_generate.generate_clip(
+                prompt="a woman smiles at the camera",
+                output="/tmp/out.mp4",
+                space_id="a/space",
+            )
+
+        self.assertNotEqual(report["prompt"], report["effective_prompt"])
+        self.assertIn("85mm", report["effective_prompt"])
+        self.assertEqual(report["prompt_profile"], "portrait")
+
+    def test_the_negative_prompt_keeps_the_cheap_artefacts_out(self):
+        endpoint = self._endpoint()
+
+        with mock.patch(
+            "honey_vision.remote_space.describe",
+            return_value={"host": "a-space.hf.space", "endpoints": ["generate_video"]},
+        ), mock.patch(
+            "honey_vision.remote_space.find_endpoints",
+            return_value={"generate_video": endpoint},
+        ), mock.patch(
+            "honey_vision.remote_space.run",
+            return_value=[{"video": "/tmp/clip.mp4"}],
+        ), mock.patch(
+            "honey_vision.remote_space.download_file",
+            return_value=None,
+        ):
+            report = space_generate.generate_clip(
+                prompt="a wave",
+                output="/tmp/out.mp4",
+                space_id="a/space",
+            )
+
+        self.assertIn("plastic skin", report["negative_prompt"])
+        self.assertIn("flicker", report["negative_prompt"])
+
+    def test_the_second_pass_is_reported(self):
+        """A clip that was refined says so, and a clip that was not says why."""
+
+        endpoint = self._endpoint()
+
+        with mock.patch(
+            "honey_vision.remote_space.describe",
+            return_value={"host": "a-space.hf.space", "endpoints": ["generate_video"]},
+        ), mock.patch(
+            "honey_vision.remote_space.find_endpoints",
+            return_value={"generate_video": endpoint},
+        ), mock.patch(
+            "honey_vision.remote_space.run",
+            return_value=[{"video": "/tmp/clip.mp4"}],
+        ), mock.patch(
+            "honey_vision.remote_space.download_file",
+            return_value=None,
+        ):
+            report = space_generate.generate_clip(
+                prompt="a wave",
+                output="/tmp/out.mp4",
+                space_id="a/space",
+                quality="draft",
+            )
+
+        self.assertFalse(report["refine"]["applied"])
+
     def test_an_empty_prompt_is_refused(self):
         with self.assertRaises(ValueError):
             space_generate.generate_clip(prompt="   ", output="/tmp/out.mp4")
