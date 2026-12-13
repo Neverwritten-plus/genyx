@@ -104,8 +104,8 @@ export function VideoStudio() {
   const isRecording = status === "recording";
 
   return (
-    <div className="grid w-full max-w-5xl gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <Card>
+    <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)] lg:items-start">
+      <Card className="glass-panel animate-rise rounded-2xl border-0 lg:sticky lg:top-24">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Film className="size-4" />
@@ -116,7 +116,7 @@ export function VideoStudio() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border bg-muted/40">
+          <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-gradient-to-br from-muted/70 via-muted/30 to-background">
             {videoUrl ? (
               <video
                 src={videoUrl}
@@ -153,24 +153,30 @@ export function VideoStudio() {
           )}
 
           {videoUrl && (
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Button asChild>
-                <a href={videoUrl} download="video-studio.webm">
-                  <Download className="size-4" />
-                  Download WebM
-                </a>
-              </Button>
-              <Button variant="outline" asChild>
-                <a href={videoUrl} target="_blank" rel="noreferrer">
-                  Open in new tab
-                </a>
-              </Button>
+            <div className="glass-panel-strong mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
+              <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Film className="size-4" aria-hidden />
+                video-studio.webm
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild size="sm">
+                  <a href={videoUrl} download="video-studio.webm">
+                    <Download className="size-4" />
+                    Download
+                  </a>
+                </Button>
+                <Button variant="outline" size="sm" asChild>
+                  <a href={videoUrl} target="_blank" rel="noreferrer">
+                    Open
+                  </a>
+                </Button>
+              </div>
             </div>
           )}
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="glass-panel animate-rise rounded-2xl border-0">
         <CardHeader>
           <CardTitle>Generate</CardTitle>
           <CardDescription>

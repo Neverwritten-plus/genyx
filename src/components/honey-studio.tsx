@@ -1,16 +1,34 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Cpu, Download, Loader2, Play, TriangleAlert } from "lucide-react";
+import {
+  ChevronDown,
+  Clapperboard,
+  Cpu,
+  Download,
+  ExternalLink,
+  Film,
+  Loader2,
+  Play,
+  Sparkles,
+  TriangleAlert,
+  Wand2,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 
 type Status = "idle" | "loading" | "done" | "error";
 
@@ -31,6 +49,42 @@ interface HoneyState {
   };
 }
 
+const SUGGESTIONS = [
+  "A basketball player dunks at the hoop, slow motion",
+  "A golden retriever runs through a field at sunset",
+  "A chef flips a pancake in a bright kitchen",
+  "A city street at night, neon reflections in the rain",
+];
+
+function formatBytes(bytes: number): string {
+  if (!bytes) return "";
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+}
+
+function FieldLabel({
+  htmlFor,
+  children,
+  value,
+}: {
+  htmlFor: string;
+  children: React.ReactNode;
+  value?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <Label htmlFor={htmlFor} className="text-sm font-medium">
+        {children}
+      </Label>
+      {value !== undefined && (
+        <span className="rounded-md bg-muted/60 px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
+          {value}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function HoneyStudio() {
   const [prompt, setPrompt] = useState("");
   const [steps, setSteps] = useState(50);
@@ -41,6 +95,7 @@ export function HoneyStudio() {
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoBytes, setVideoBytes] = useState(0);
   const [model, setModel] = useState<HoneyState | null>(null);
   const [gate, setGate] = useState<{ passed: boolean; checks: number } | null>(
     null,
@@ -83,6 +138,7 @@ export function HoneyStudio() {
     setError(null);
     setStatus("loading");
     setGate(null);
+    setSpeech(null);
 
     const fps = 12;
     const frames = Math.min(Math.max(Math.round(duration * fps), 8), 64);
@@ -112,6 +168,7 @@ export function HoneyStudio() {
       if (videoUrl) URL.revokeObjectURL(videoUrl);
       const url = URL.createObjectURL(blob);
       setVideoUrl(url);
+      setVideoBytes(blob.size);
       const checks = Number(response.headers.get("X-Honey-Checks") ?? "0");
       const passed = response.headers.get("X-Honey-Gate") === "passed";
       setGate(checks > 0 ? { passed, checks } : null);
@@ -147,252 +204,341 @@ export function HoneyStudio() {
     : null;
 
   return (
-    <div className="grid w-full max-w-5xl gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Cpu className="size-4" />
-            Preview
-          </CardTitle>
-          <CardDescription>
-            HONEY generates every frame from your prompt, so it takes a moment on
-            CPU.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border bg-muted/40">
-            {videoUrl ? (
-              <video
-                src={videoUrl}
-                controls
-                playsInline
-                className="max-h-full w-full object-contain"
-              />
-            ) : (
-              <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
-                <Cpu className="size-8" />
-                <p className="text-sm">
-                  {isLoading ? "Generating frames…" : "Your video will appear here."}
+    <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)] lg:items-start">
+      {/* ---------------------------------------------------------------- */}
+      {/* Preview                                                          */}
+      {/* ---------------------------------------------------------------- */}
+      <section className="glass-panel animate-rise flex flex-col gap-4 rounded-2xl p-4 sm:p-5 lg:sticky lg:top-24">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">
+              <Film className="size-4" aria-hidden />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold leading-tight">Preview</h2>
+              <p className="text-xs text-muted-foreground">
+                Every frame synthesised from your prompt.
+              </p>
+            </div>
+          </div>
+          {status === "done" ? (
+            <Badge className="gap-1 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+              <span className="size-1.5 rounded-full bg-current" />
+              Ready
+            </Badge>
+          ) : isLoading ? (
+            <Badge variant="secondary" className="gap-1">
+              <Loader2 className="size-3 animate-spin" />
+              Rendering
+            </Badge>
+          ) : (
+            <Badge variant="secondary">Idle</Badge>
+          )}
+        </div>
+
+        <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-border/60 bg-gradient-to-br from-muted/70 via-muted/30 to-background">
+          {videoUrl ? (
+            <video
+              src={videoUrl}
+              controls
+              playsInline
+              className="size-full object-contain"
+            />
+          ) : (
+            <div className="flex size-full flex-col items-center justify-center gap-3 px-6 text-center">
+              <div
+                className={cn(
+                  "grid size-14 place-items-center rounded-2xl border border-border/60 bg-card/70 text-muted-foreground",
+                  isLoading && "animate-pulse",
+                )}
+              >
+                {isLoading ? (
+                  <Loader2 className="size-6 animate-spin" />
+                ) : (
+                  <Clapperboard className="size-6" />
+                )}
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-medium">
+                  {isLoading ? "Generating frames…" : "Your clip appears here"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {isLoading
+                    ? "Sampling the diffusion process on CPU — this can take a moment."
+                    : "Describe a scene and press Generate. Start with a suggestion."}
                 </p>
               </div>
-            )}
-          </div>
-
-          {isLoading && (
-            <div className="mt-4 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-              Sampling the diffusion process…
             </div>
           )}
+        </div>
 
-          {gate && (
-            <p className="mt-3 text-xs text-muted-foreground">
-              {gate.passed
-                ? `Quality gate passed — ${gate.checks} checks on the decoded clip.`
-                : `Quality gate flagged ${gate.checks} checks on the decoded clip.`}
-            </p>
-          )}
+        {isLoading && (
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div className="animate-shimmer h-full w-full rounded-full bg-gradient-to-r from-primary/20 via-primary to-primary/20" />
+          </div>
+        )}
 
-          {speech && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              Dialogue spoken: {speech.seconds.toFixed(2)}s. {speech.note}.
-            </p>
-          )}
+        {(gate || speech) && (
+          <div className="flex flex-wrap gap-2">
+            {gate && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs",
+                  gate.passed
+                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    : "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+                )}
+              >
+                <Sparkles className="size-3" aria-hidden />
+                {gate.passed ? "Quality gate passed" : "Gate flagged"} · {gate.checks}{" "}
+                checks
+              </span>
+            )}
+            {speech && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs text-primary">
+                <Wand2 className="size-3" aria-hidden />
+                Dialogue {speech.seconds.toFixed(2)}s · lip-sync approximate
+              </span>
+            )}
+          </div>
+        )}
 
-          {status === "error" && error && (
-            <Alert variant="destructive" className="mt-4">
-              <TriangleAlert className="size-4" />
-              <AlertTitle>Generation failed</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
+        {status === "error" && error && (
+          <Alert variant="destructive">
+            <TriangleAlert className="size-4" />
+            <AlertTitle>Generation failed</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
 
-          {videoUrl && (
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Button asChild>
+        {videoUrl && (
+          <div className="glass-panel-strong flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
+            <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+              <Film className="size-4 shrink-0" aria-hidden />
+              <span className="truncate">
+                honey-video.mp4{videoBytes ? ` · ${formatBytes(videoBytes)}` : ""}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild size="sm">
                 <a href={videoUrl} download="honey-video.mp4">
                   <Download className="size-4" />
-                  Download MP4
+                  Download
                 </a>
               </Button>
-              <Button variant="outline" asChild>
+              <Button variant="outline" size="sm" asChild>
                 <a href={videoUrl} target="_blank" rel="noreferrer">
-                  Open in new tab
+                  <ExternalLink className="size-4" />
+                  Open
                 </a>
               </Button>
             </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Generate</CardTitle>
-          <CardDescription>One prompt, one clip, every frame synthesised.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          {modelMissing && (
-            <Alert>
-              <TriangleAlert className="size-4" />
-              <AlertTitle>
-                {trainingRunning ? "Still training" : "Weights not found"}
-              </AlertTitle>
-              <AlertDescription>
-                {trainingRunning ? (
-                  <>
-                    HONEY is being trained on this machine right now
-                    {trainingLine ? ` — ${trainingLine}.` : "."} The clip can be
-                    sampled as soon as the stages finish.
-                  </>
-                ) : (
-                  <>
-                    {model.vaeCheckpoint
-                      ? "The diffusion checkpoint is missing."
-                      : "The autoencoder checkpoint is missing."}{" "}
-                    Train the stages with the scripts in{" "}
-                    <code className="font-mono text-xs">honey/</code>, then reload
-                    this page.
-                  </>
-                )}
-              </AlertDescription>
-            </Alert>
-          )}
-
-          <div className="space-y-2">
-            <Label htmlFor="honey-prompt">Prompt</Label>
-            <Textarea
-              id="honey-prompt"
-              value={prompt}
-              onChange={(event) => {
-                setPrompt(event.target.value);
-                if (status === "error") {
-                  setStatus("idle");
-                  setError(null);
-                }
-              }}
-              placeholder="A basketball player dunking at the hoop"
-              rows={5}
-              className="resize-none text-base"
-            />
           </div>
+        )}
+      </section>
 
-          <div className="space-y-2">
-            <Label htmlFor="honey-dialogue">Dialogue (optional)</Label>
-            <Textarea
-              id="honey-dialogue"
-              value={dialogue}
-              onChange={(event) => setDialogue(event.target.value)}
-              placeholder="You should have left when you had the chance."
-              rows={2}
-              className="resize-none text-base"
-            />
+      {/* ---------------------------------------------------------------- */}
+      {/* Controls                                                         */}
+      {/* ---------------------------------------------------------------- */}
+      <section className="glass-panel animate-rise flex flex-col gap-5 rounded-2xl p-4 sm:p-5">
+        <div className="flex items-center gap-2">
+          <span className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">
+            <Cpu className="size-4" aria-hidden />
+          </span>
+          <div>
+            <h2 className="text-sm font-semibold leading-tight">Generate</h2>
             <p className="text-xs text-muted-foreground">
-              The line is spoken over the clip and the mouth is driven by the
-              speech — an approximation of lip-sync, not phoneme alignment.
+              One prompt, one clip, every frame from scratch.
             </p>
           </div>
+        </div>
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="honey-steps">Sampling steps</Label>
-              <span className="text-sm tabular-nums text-muted-foreground">{steps}</span>
+        {modelMissing && (
+          <Alert>
+            <TriangleAlert className="size-4" />
+            <AlertTitle>
+              {trainingRunning ? "Still training" : "Weights not found"}
+            </AlertTitle>
+            <AlertDescription>
+              {trainingRunning ? (
+                <>
+                  HONEY is being trained on this machine right now
+                  {trainingLine ? ` — ${trainingLine}.` : "."} The clip can be
+                  sampled as soon as the stages finish.
+                </>
+              ) : (
+                <>
+                  {model.vaeCheckpoint
+                    ? "The diffusion checkpoint is missing."
+                    : "The autoencoder checkpoint is missing."}{" "}
+                  Train the stages with the scripts in{" "}
+                  <code className="font-mono text-xs">honey/</code>, then reload
+                  this page.
+                </>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <div className="space-y-2">
+          <FieldLabel htmlFor="honey-prompt">Describe your scene</FieldLabel>
+          <Textarea
+            id="honey-prompt"
+            value={prompt}
+            onChange={(event) => {
+              setPrompt(event.target.value);
+              if (status === "error") {
+                setStatus("idle");
+                setError(null);
+              }
+            }}
+            placeholder="A basketball player dunks at the hoop, wide shot, slow motion"
+            rows={4}
+            className="resize-none text-base"
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {SUGGESTIONS.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                onClick={() => setPrompt(suggestion)}
+                disabled={isLoading}
+                className="rounded-full border border-border/70 bg-card/50 px-2.5 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-foreground disabled:opacity-50"
+              >
+                {suggestion.length > 34
+                  ? `${suggestion.slice(0, 34)}…`
+                  : suggestion}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <FieldLabel htmlFor="honey-dialogue">Dialogue (optional)</FieldLabel>
+          <Textarea
+            id="honey-dialogue"
+            value={dialogue}
+            onChange={(event) => setDialogue(event.target.value)}
+            placeholder="You should have left when you had the chance."
+            rows={2}
+            className="resize-none text-base"
+          />
+          <p className="text-xs text-muted-foreground">
+            The line is spoken over the clip and the mouth follows the speech —
+            an approximation of lip-sync, not phoneme alignment.
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          <FieldLabel htmlFor="honey-duration" value={`${duration}s`}>
+            Duration
+          </FieldLabel>
+          <Slider
+            id="honey-duration"
+            min={1}
+            max={5}
+            step={1}
+            value={[duration]}
+            onValueChange={([value]) => setDuration(value)}
+            disabled={isLoading}
+          />
+        </div>
+
+        <Collapsible className="group space-y-3">
+          <CollapsibleTrigger asChild>
+            <button
+              type="button"
+              className="flex w-full items-center justify-between rounded-lg border border-border/60 bg-card/40 px-3 py-2 text-sm font-medium transition-colors hover:bg-muted/50"
+            >
+              Fine controls
+              <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-4 pt-1">
+            <div className="space-y-3">
+              <FieldLabel htmlFor="honey-steps" value={steps}>
+                Sampling steps
+              </FieldLabel>
+              <Slider
+                id="honey-steps"
+                min={10}
+                max={150}
+                step={5}
+                value={[steps]}
+                onValueChange={([value]) => setSteps(value)}
+                disabled={isLoading}
+              />
             </div>
-            <Slider
-              id="honey-steps"
-              min={10}
-              max={150}
-              step={5}
-              value={[steps]}
-              onValueChange={([value]) => setSteps(value)}
-              disabled={isLoading}
-            />
-          </div>
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="honey-guidance">Prompt adherence</Label>
-              <span className="text-sm tabular-nums text-muted-foreground">
-                {guidance.toFixed(1)}
-              </span>
+            <div className="space-y-3">
+              <FieldLabel htmlFor="honey-guidance" value={guidance.toFixed(1)}>
+                Prompt adherence
+              </FieldLabel>
+              <Slider
+                id="honey-guidance"
+                min={1}
+                max={8}
+                step={0.5}
+                value={[guidance]}
+                onValueChange={([value]) => setGuidance(value)}
+                disabled={isLoading}
+              />
             </div>
-            <Slider
-              id="honey-guidance"
-              min={1}
-              max={8}
-              step={0.5}
-              value={[guidance]}
-              onValueChange={([value]) => setGuidance(value)}
-              disabled={isLoading}
-            />
-          </div>
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="honey-duration">Duration</Label>
-              <span className="text-sm tabular-nums text-muted-foreground">
-                {duration}s
-              </span>
+            <div className="space-y-3">
+              <FieldLabel htmlFor="honey-segments" value={segments}>
+                Segments
+              </FieldLabel>
+              <Slider
+                id="honey-segments"
+                min={1}
+                max={6}
+                step={1}
+                value={[segments]}
+                onValueChange={([value]) => setSegments(value)}
+                disabled={isLoading}
+              />
+              <p className="text-xs text-muted-foreground">
+                More than one segment samples the shot in parts and dissolves
+                them together; the join is measured and reported.
+              </p>
             </div>
-            <Slider
-              id="honey-duration"
-              min={1}
-              max={5}
-              step={1}
-              value={[duration]}
-              onValueChange={([value]) => setDuration(value)}
-              disabled={isLoading}
-            />
-          </div>
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="honey-segments">Segments</Label>
-              <span className="text-sm tabular-nums text-muted-foreground">
-                {segments}
-              </span>
+            <div className="space-y-2">
+              <Label htmlFor="honey-seed" className="text-sm font-medium">
+                Seed
+              </Label>
+              <Input
+                id="honey-seed"
+                type="number"
+                inputMode="numeric"
+                value={seed}
+                onChange={(event) => setSeed(Number(event.target.value) || 0)}
+                disabled={isLoading}
+              />
             </div>
-            <Slider
-              id="honey-segments"
-              min={1}
-              max={6}
-              step={1}
-              value={[segments]}
-              onValueChange={([value]) => setSegments(value)}
-              disabled={isLoading}
-            />
-            <p className="text-xs text-muted-foreground">
-              More than one segment samples the shot in parts and dissolves
-              them together; the join between them is measured and reported.
-            </p>
-          </div>
+          </CollapsibleContent>
+        </Collapsible>
 
-          <div className="space-y-2">
-            <Label htmlFor="honey-seed">Seed</Label>
-            <Input
-              id="honey-seed"
-              type="number"
-              inputMode="numeric"
-              value={seed}
-              onChange={(event) => setSeed(Number(event.target.value) || 0)}
-              disabled={isLoading}
-            />
-          </div>
-
-          <Button className="w-full" onClick={generate} disabled={isLoading}>
-            {isLoading ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Generating…
-              </>
-            ) : (
-              <>
-                <Play className="size-4" />
-                Generate video
-              </>
-            )}
-          </Button>
-        </CardContent>
-      </Card>
+        <Button
+          size="lg"
+          className="w-full shadow-sm"
+          onClick={generate}
+          disabled={isLoading}
+        >
+          {isLoading ? (
+            <>
+              <Loader2 className="size-4 animate-spin" />
+              Generating…
+            </>
+          ) : (
+            <>
+              <Play className="size-4" />
+              Generate video
+            </>
+          )}
+        </Button>
+      </section>
     </div>
   );
 }

@@ -229,11 +229,13 @@ export function HoneyVisionStudio() {
     backend === "remote" ? remoteReady : backend === "core" ? coreReady : localReady;
 
   return (
-    <div className="grid w-full max-w-5xl gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <Card>
+    <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)] lg:items-start">
+      <Card className="glass-panel animate-rise rounded-2xl border-0 lg:sticky lg:top-24">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Film className="size-4" />
+            <span className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">
+              <Film className="size-4" aria-hidden />
+            </span>
             Preview
           </CardTitle>
           <CardDescription>
@@ -245,7 +247,7 @@ export function HoneyVisionStudio() {
         </CardHeader>
         <CardContent>
           {sourceImage && !videoUrl && (
-            <div className="mb-4 overflow-hidden rounded-lg border">
+            <div className="mb-4 overflow-hidden rounded-xl border border-border/60">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={sourceImage}
@@ -255,7 +257,7 @@ export function HoneyVisionStudio() {
             </div>
           )}
 
-          <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border bg-muted/40">
+          <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-gradient-to-br from-muted/70 via-muted/30 to-background">
             {videoUrl ? (
               <video
                 src={videoUrl}
@@ -264,22 +266,33 @@ export function HoneyVisionStudio() {
                 className="max-h-full w-full object-contain"
               />
             ) : (
-              <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
-                <Film className="size-8" />
-                <p className="text-sm">
+              <div className="flex flex-col items-center gap-3 px-6 text-center text-muted-foreground">
+                <div
+                  className={`grid size-14 place-items-center rounded-2xl border border-border/60 bg-card/70 ${
+                    isLoading ? "animate-pulse" : ""
+                  }`}
+                >
+                  {isLoading ? (
+                    <Loader2 className="size-6 animate-spin" />
+                  ) : (
+                    <Film className="size-6" />
+                  )}
+                </div>
+                <p className="text-sm font-medium text-foreground">
+                  {isLoading ? "Sampling the foundation model…" : "Your clip appears here"}
+                </p>
+                <p className="text-xs">
                   {isLoading
-                    ? "Sampling the foundation model…"
-                    : "Your video will appear here."}
+                    ? "This takes a few minutes on a free GPU."
+                    : "Write a prompt, or upload a frame to animate."}
                 </p>
               </div>
             )}
           </div>
 
           {isLoading && (
-            <div className="mt-4 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-              Generating with the diffusion foundation. This takes a few
-              minutes on a free GPU.
+            <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div className="animate-shimmer h-full w-full rounded-full bg-gradient-to-r from-primary/20 via-primary to-primary/20" />
             </div>
           )}
 
@@ -292,24 +305,30 @@ export function HoneyVisionStudio() {
           )}
 
           {videoUrl && (
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Button asChild>
-                <a href={videoUrl} download="honey-vision.mp4">
-                  <Download className="size-4" />
-                  Download MP4
-                </a>
-              </Button>
-              <Button variant="outline" asChild>
-                <a href={videoUrl} target="_blank" rel="noreferrer">
-                  <ExternalLink className="size-4" />
-                  Open in new tab
-                </a>
-              </Button>
+            <div className="glass-panel-strong mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
+              <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Film className="size-4" aria-hidden />
+                honey-vision.mp4
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild size="sm">
+                  <a href={videoUrl} download="honey-vision.mp4">
+                    <Download className="size-4" />
+                    Download
+                  </a>
+                </Button>
+                <Button variant="outline" size="sm" asChild>
+                  <a href={videoUrl} target="_blank" rel="noreferrer">
+                    <ExternalLink className="size-4" />
+                    Open
+                  </a>
+                </Button>
+              </div>
             </div>
           )}
 
           {usedPrompt && (
-            <div className="mt-4 rounded-lg border bg-muted/30 p-3">
+            <div className="surface-soft mt-4 rounded-xl p-3">
               <p className="text-xs font-medium">Prompt used</p>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {usedPrompt}
@@ -324,7 +343,7 @@ export function HoneyVisionStudio() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="glass-panel animate-rise rounded-2xl border-0">
         <CardHeader>
           <CardTitle>Prompt</CardTitle>
           <CardDescription>
@@ -427,12 +446,15 @@ export function HoneyVisionStudio() {
               <Button
                 type="button"
                 variant="outline"
-                className="w-full"
+                className="h-24 w-full border-dashed text-muted-foreground hover:border-primary/50 hover:bg-primary/5 hover:text-foreground"
                 onClick={() => fileInput.current?.click()}
                 disabled={isLoading}
               >
-                <ImagePlus className="size-4" />
-                Upload a frame
+                <span className="flex flex-col items-center gap-1.5">
+                  <ImagePlus className="size-5" />
+                  <span className="text-sm font-medium">Upload a frame</span>
+                  <span className="text-xs">PNG or JPG · optional</span>
+                </span>
               </Button>
             )}
             <input
@@ -570,7 +592,8 @@ export function HoneyVisionStudio() {
           </div>
 
           <Button
-            className="w-full"
+            size="lg"
+            className="w-full shadow-sm"
             onClick={generate}
             disabled={isLoading || !canGenerate}
           >
