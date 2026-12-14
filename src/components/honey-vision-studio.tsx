@@ -107,6 +107,7 @@ export function HoneyVisionStudio() {
   const [colabProbe, setColabProbe] = useState<{ ok: boolean; message: string } | null>(
     null,
   );
+  const [colabStage, setColabStage] = useState<string | null>(null);
   const [backend, setBackend] = useState<"local" | "remote" | "colab" | "core">("local");
   const fileInput = useRef<HTMLInputElement | null>(null);
 
@@ -201,6 +202,86 @@ export function HoneyVisionStudio() {
     }
   }, [colabUrl]);
 
+  const runColabJob = useCallback(async (): Promise<Blob> => {
+    const url = colabUrl.trim();
+    const submit = await fetch("/api/honey-vision/colab", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: prompt.trim(),
+        negativePrompt: negativePrompt.trim(),
+        quality,
+        steps,
+        guidance,
+        seed,
+        image: sourceImage ?? "",
+        url,
+      }),
+    });
+    const started = (await submit.json().catch(() => null)) as
+      | { jobId?: string; error?: string }
+      | null;
+    if (!submit.ok || !started?.jobId) {
+      throw new Error(started?.error ?? `The worker returned ${submit.status}.`);
+    }
+    const jobId = started.jobId;
+
+    // Poll. Each request is short, so nothing in the chain hits a proxy
+    // timeout; a clip that takes ten minutes is fine this way and fatal as
+    // one blocking call.
+    const deadline = Date.now() + 30 * 60 * 1000;
+    const began = Date.now();
+    let completed = false;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      const statusResponse = await fetch(
+        `/api/honey-vision/colab?url=${encodeURIComponent(url)}&job=${encodeURIComponent(jobId)}`,
+      );
+      const statusData = (await statusResponse.json().catch(() => null)) as
+        | { status?: string; error?: string }
+        | null;
+      if (!statusResponse.ok) {
+        throw new Error(statusData?.error ?? `The worker returned ${statusResponse.status}.`);
+      }
+      const seconds = Math.round((Date.now() - began) / 1000);
+      if (statusData?.status === "completed") {
+        completed = true;
+        break;
+      }
+      if (statusData?.status === "failed") {
+        throw new Error(statusData?.error || "The job failed on the worker.");
+      }
+      setColabStage(`Generating on the Colab GPU… ${seconds}s`);
+    }
+    if (!completed) {
+      throw new Error("The Colab job did not finish within 30 minutes.");
+    }
+
+    const clipResponse = await fetch(
+      `/api/honey-vision/colab?url=${encodeURIComponent(url)}&job=${encodeURIComponent(jobId)}&clip=1`,
+    );
+    if (!clipResponse.ok) {
+      const detail = (await clipResponse.json().catch(() => null)) as
+        | { error?: string }
+        | null;
+      throw new Error(detail?.error ?? "The clip was not ready.");
+    }
+    const effective = clipResponse.headers.get("X-Honey-Prompt");
+    if (effective) setUsedPrompt(effective);
+    const where = clipResponse.headers.get("X-Honey-Where");
+    if (where) setUsedWhere(where);
+    return await clipResponse.blob();
+  }, [
+    colabUrl,
+    guidance,
+    negativePrompt,
+    prompt,
+    quality,
+    seed,
+    sourceImage,
+    steps,
+  ]);
+
   const generate = useCallback(async () => {
     if (prompt.trim().length === 0) {
       setError("Write a prompt first.");
@@ -212,14 +293,21 @@ export function HoneyVisionStudio() {
     setStatus("loading");
 
     try {
+      if (backend === "colab") {
+        const blob = await runColabJob();
+        if (videoUrl) URL.revokeObjectURL(videoUrl);
+        setVideoUrl(URL.createObjectURL(blob));
+        setStatus("done");
+        toast.success("Video ready");
+        return;
+      }
+
       const endpoint =
         backend === "remote"
           ? "/api/honey-vision/space"
-          : backend === "colab"
-            ? "/api/honey-vision/colab"
-            : backend === "core"
-              ? "/api/honey"
-              : "/api/honey-vision";
+          : backend === "core"
+            ? "/api/honey"
+            : "/api/honey-vision";
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -234,7 +322,6 @@ export function HoneyVisionStudio() {
           // local model animates it from its own VAE latent.
           image: sourceImage ?? "",
           token: backend === "remote" ? token : "",
-          url: backend === "colab" ? colabUrl.trim() : "",
           ...(backend === "core" ? { frames: 24, fps: 12, scale: 4 } : {}),
         }),
       });
@@ -260,6 +347,8 @@ export function HoneyVisionStudio() {
       setError(message);
       setStatus("error");
       toast.error(message);
+    } finally {
+      setColabStage(null);
     }
   }, [
     prompt,
@@ -272,7 +361,7 @@ export function HoneyVisionStudio() {
     videoUrl,
     backend,
     token,
-    colabUrl,
+    runColabJob,
   ]);
 
   const isLoading = status === "loading";
@@ -343,7 +432,9 @@ export function HoneyVisionStudio() {
                 </div>
                 <div className="space-y-1">
                   <p className="text-sm font-medium text-white/90">
-                    {isLoading ? "Sampling the foundation model…" : "Your clip appears here"}
+                    {isLoading
+                      ? colabStage || "Sampling the foundation model…"
+                      : "Your clip appears here"}
                   </p>
                   <p className="max-w-xs text-xs leading-relaxed text-white/50">
                     {isLoading

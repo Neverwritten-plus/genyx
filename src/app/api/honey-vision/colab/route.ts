@@ -7,23 +7,24 @@ export const runtime = "nodejs";
 export const maxDuration = 900;
 
 /**
- * Generates a clip on a Colab GPU the user is running.
+ * Talks to a Colab GPU the user is running.
  *
- * Colab has no inbound network, so the notebook publishes `honey_vision.api`
- * through a Cloudflare quick tunnel and hands the app that URL. This route is
- * a thin proxy: it forwards the prompt to the worker's `/v1/clip`, which
- * answers with the MP4 itself, and passes the worker's own labels back.
+ * Cloudflare's edge closes a request that produces no response for 100
+ * seconds, so generation cannot be a blocking call. The worker therefore
+ * exposes a job: `POST /v1/jobs` returns at once, `GET /v1/jobs/<id>` is
+ * polled, and `GET /v1/jobs/<id>/clip` returns the MP4. This route mirrors
+ * that shape so every request the browser makes is short.
  *
- * The client may send the URL per request (the studio field) or leave it out,
- * in which case `HONEY_COLAB_URL` or the saved `~/.cache/honey/colab.json` is
- * used. Nothing here claims the clip came from a HONEY-trained model: the
- * worker reports the upstream model it ran.
+ *   POST            { prompt, url, ... }  -> { jobId, url }
+ *   GET  ?url=&job=          -> { status, error, ... }
+ *   GET  ?url=&job=&clip=1   -> the MP4 itself
+ *   GET  ?url=               -> { reachable, device, ... } health probe
  */
 const CACHE_FILE = path.join(homedir(), ".cache", "honey", "colab.json");
 const MAX_BYTES = 200 * 1024 * 1024;
 
-async function resolveUrl(bodyUrl: string): Promise<string> {
-  if (bodyUrl) return bodyUrl.trim();
+async function resolveUrl(candidate: string): Promise<string> {
+  if (candidate) return candidate.trim();
   if (process.env.HONEY_COLAB_URL) return process.env.HONEY_COLAB_URL.trim();
   try {
     const raw = await readFile(CACHE_FILE, "utf8");
@@ -33,9 +34,20 @@ async function resolveUrl(bodyUrl: string): Promise<string> {
   }
 }
 
+function base(url: string) {
+  return url.replace(/\/$/, "");
+}
+
+async function remember(url: string) {
+  await mkdir(path.dirname(CACHE_FILE), { recursive: true }).catch(() => undefined);
+  await writeFile(CACHE_FILE, JSON.stringify({ url, at: Date.now() })).catch(
+    () => undefined,
+  );
+}
+
 export async function GET(request: Request) {
-  const requested = new URL(request.url).searchParams.get("url") ?? "";
-  const url = await resolveUrl(requested);
+  const params = new URL(request.url).searchParams;
+  const url = await resolveUrl(params.get("url") ?? "");
   if (!url) {
     return NextResponse.json(
       {
@@ -46,8 +58,78 @@ export async function GET(request: Request) {
       { status: 200 },
     );
   }
+
+  const jobId = params.get("job");
+
+  if (jobId) {
+    const clip = params.get("clip") === "1";
+    let response: Response;
+    try {
+      response = await fetch(
+        `${base(url)}/v1/jobs/${encodeURIComponent(jobId)}${clip ? "/clip" : ""}`,
+        { signal: AbortSignal.timeout(45_000), cache: "no-store" },
+      );
+    } catch (error) {
+      return NextResponse.json(
+        {
+          error: `Could not reach the worker: ${
+            error instanceof Error ? error.message : "unknown error"
+          }`,
+        },
+        { status: 502 },
+      );
+    }
+
+    if (clip) {
+      if (response.status !== 200) {
+        const detail = await response
+          .json()
+          .then((data: { error?: string; status?: string }) => data)
+          .catch(() => null);
+        return NextResponse.json(
+          { error: detail?.error || "The clip is not ready.", status: detail?.status },
+          { status: response.status === 409 ? 202 : 502 },
+        );
+      }
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.byteLength === 0 || buffer.byteLength > MAX_BYTES) {
+        return NextResponse.json(
+          { error: "The worker returned an unusable clip." },
+          { status: 502 },
+        );
+      }
+      await remember(url);
+      const headers: Record<string, string> = {
+        "Content-Type": response.headers.get("Content-Type") || "video/mp4",
+        "Content-Length": String(buffer.byteLength),
+        "Cache-Control": "no-store",
+        "X-Honey-Bytes": String(buffer.byteLength),
+        "X-Honey-Where":
+          response.headers.get("X-Honey-Where") || "Colab GPU, upstream open weights",
+      };
+      const model = response.headers.get("X-Honey-Model");
+      if (model) headers["X-Honey-Model"] = model;
+      const effective = response.headers.get("X-Honey-Prompt");
+      if (effective) headers["X-Honey-Prompt"] = effective;
+      return new Response(new Uint8Array(buffer), { status: 200, headers });
+    }
+
+    if (!response.ok) {
+      const detail = await response
+        .json()
+        .then((data: { error?: string }) => data.error)
+        .catch(() => null);
+      return NextResponse.json(
+        { error: detail || `The worker returned ${response.status}.` },
+        { status: 502 },
+      );
+    }
+    const data = (await response.json()) as Record<string, unknown>;
+    return NextResponse.json({ reachable: true, url, ...data });
+  }
+
   try {
-    const response = await fetch(`${url.replace(/\/$/, "")}/health`, {
+    const response = await fetch(`${base(url)}/health`, {
       signal: AbortSignal.timeout(10_000),
       cache: "no-store",
     });
@@ -123,18 +205,16 @@ export async function POST(request: Request) {
     quality: String(body.quality || "standard"),
     fps: Math.min(Math.max(Number(body.fps) || 16, 4), 30),
     image: body.image && body.image.startsWith("data:") ? body.image : undefined,
-    // The worker measures in a second pass only when asked; the browser does
-    // not need the numbers to play a clip.
     measure: false,
   };
 
   let response: Response;
   try {
-    response = await fetch(`${url.replace(/\/$/, "")}/v1/clip`, {
+    response = await fetch(`${base(url)}/v1/jobs`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(840_000),
+      signal: AbortSignal.timeout(30_000),
       cache: "no-store",
     });
   } catch (error) {
@@ -154,37 +234,18 @@ export async function POST(request: Request) {
       .then((data: { error?: string }) => data.error)
       .catch(() => null);
     return NextResponse.json(
-      { error: detail || `The Colab worker returned ${response.status}.` },
+      { error: detail || `The worker returned ${response.status}.` },
       { status: 502 },
     );
   }
 
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.byteLength === 0 || buffer.byteLength > MAX_BYTES) {
+  const data = (await response.json()) as { job_id?: string; status?: string };
+  if (!data.job_id) {
     return NextResponse.json(
-      { error: "The worker returned an unusable clip." },
+      { error: "The worker did not return a job id. Update the notebook." },
       { status: 502 },
     );
   }
-
-  const headers: Record<string, string> = {
-    "Content-Type": response.headers.get("Content-Type") || "video/mp4",
-    "Content-Length": String(buffer.byteLength),
-    "Cache-Control": "no-store",
-    "X-Honey-Bytes": String(buffer.byteLength),
-    "X-Honey-Where":
-      response.headers.get("X-Honey-Where") || "Colab GPU, upstream open weights",
-  };
-  const model = response.headers.get("X-Honey-Model");
-  if (model) headers["X-Honey-Model"] = model;
-  const effective = response.headers.get("X-Honey-Prompt");
-  if (effective) headers["X-Honey-Prompt"] = effective;
-
-  // Remember a URL that just worked so the next run does not need it again.
-  await mkdir(path.dirname(CACHE_FILE), { recursive: true }).catch(() => undefined);
-  await writeFile(CACHE_FILE, JSON.stringify({ url, at: Date.now() })).catch(
-    () => undefined,
-  );
-
-  return new Response(new Uint8Array(buffer), { status: 200, headers });
+  await remember(url);
+  return NextResponse.json({ jobId: data.job_id, url, status: data.status ?? "running" });
 }

@@ -551,10 +551,21 @@ it through a **Cloudflare quick tunnel**, which needs no account and no token.
    URL, and press **Test connection**. Then generate.
 
 The app reaches the worker through `POST /api/honey-vision/colab`, a thin
-proxy to the worker's `/v1/clip`, which answers with the MP4 itself. The
-status route probes the worker's `/health` and reports it as a third backend
-next to the free Space and HONEY Core; it never invents a backend, so a URL
-that does not answer is reported as unreachable rather than used.
+proxy. Generation is a **job**, not a blocking call: `POST /v1/jobs` returns
+a `job_id` at once, the app polls `GET /v1/jobs/<id>`, and
+`GET /v1/jobs/<id>/clip` returns the MP4 when it is done.
+
+That shape is not a style choice. Cloudflare's edge closes any request that
+produces no response for **100 seconds** and answers the caller with an HTTP
+**524**. A 49-frame clip takes minutes on a T4, so a blocking `POST /v1/clip`
+works on a LAN and dies over a tunnel — the 524 is the tunnel, not the model.
+The job endpoints remove the ceiling because no single request lives long
+enough to hit it. The blocking `/v1/clip` and `/v1/videos` endpoints are kept
+for direct, local use.
+
+The status route probes the worker's `/health` and reports it as a third
+backend next to the free Space and HONEY Core; it never invents a backend, so
+a URL that does not answer is reported as unreachable rather than used.
 
 The clip is generated on the Colab GPU with the **upstream open weights,
 unmodified**. It is not a HONEY-trained model, and the studio labels it that

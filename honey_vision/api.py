@@ -304,9 +304,31 @@ def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> No
     It exists so the contract can be exercised end to end before any
     production platform is pointed at it. Nothing here is a recommendation
     about how ETERNYX or NeverWritten should integrate.
+
+    Generation is exposed as a **job**, not a blocking call. A clip takes
+    minutes on a GPU, and anything in front of this server — a Cloudflare
+    quick tunnel, a load balancer — will cut a request that produces no bytes
+    for long enough. Cloudflare's edge gives up at 100 seconds and answers
+    the caller with a 524. A blocking generate would therefore work over a
+    LAN and fail over a tunnel, which is exactly the bug this shape removes:
+    the submit call returns at once, the work happens on a worker thread, and
+    the client polls. No single request outlives the timeout.
+
+    Endpoints:
+
+      GET  /health                -> liveness, device, limits
+      POST /v1/videos             -> run one clip, blocking (the JSON contract)
+      POST /v1/clip               -> run one clip, blocking (the MP4; LAN only)
+      POST /v1/jobs               -> submit a job, returns {job_id} at once
+      GET  /v1/jobs/<id>          -> job state, and the measurements so far
+      GET  /v1/jobs/<id>/clip     -> the MP4 once the job is completed
     """
 
-    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from .jobs import JobTable
+
+    JOBS = JobTable()
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, status: int, payload: dict, content_type="application/json"):
@@ -317,8 +339,28 @@ def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> No
             self.end_headers()
             self.wfile.write(body)
 
+        def _send_clip(self, response: dict) -> None:
+            video_path = response.get("video_path")
+            if not video_path or not Path(video_path).exists():
+                self._send(500, {"error": "the job has no clip on disk"})
+                return
+            try:
+                data = Path(video_path).read_bytes()
+            except OSError as error:
+                self._send(500, {"error": str(error)})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", response.get("mime_type", "video/mp4"))
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-Honey-Model", str(response.get("model", "")))
+            self.send_header("X-Honey-Prompt", str(response.get("effective_prompt", "")))
+            self.send_header("X-Honey-Where", f"Colab GPU · {response.get('model', '')}")
+            self.end_headers()
+            self.wfile.write(data)
+
         def do_GET(self):  # noqa: N802 - the http.server API
-            if self.path.rstrip("/") in ("/health", f"/{API_VERSION}/health"):
+            path = self.path.rstrip("/")
+            if path in ("/health", f"/{API_VERSION}/health"):
                 self._send(
                     200,
                     {
@@ -326,14 +368,58 @@ def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> No
                         "version": API_VERSION,
                         "device": device,
                         "limits": LIMITS,
+                        "jobs": JOBS.count(),
                     },
                 )
                 return
+
+            prefix = f"/{API_VERSION}/jobs/"
+            if path.startswith(prefix):
+                rest = path[len(prefix):]
+                job_id, _, action = rest.partition("/")
+                snapshot = JOBS.get(job_id)
+                if snapshot is None:
+                    self._send(404, {"error": f"no job {job_id}"})
+                    return
+                if action == "clip":
+                    if snapshot["status"] != "completed":
+                        self._send(
+                            409,
+                            {
+                                "error": "the clip is not ready",
+                                "status": snapshot["status"],
+                                "job_id": job_id,
+                            },
+                        )
+                        return
+                    self._send_clip(snapshot["response"])
+                    return
+                if action:
+                    self._send(404, {"error": "not found"})
+                    return
+                response = snapshot.get("response") or {}
+                self._send(
+                    200,
+                    {
+                        "job_id": job_id,
+                        "status": snapshot["status"],
+                        "error": snapshot["error"],
+                        "created_at": snapshot["created_at"],
+                        "updated_at": snapshot["updated_at"],
+                        "response": response,
+                    },
+                )
+                return
+
             self._send(404, {"error": "not found"})
 
         def do_POST(self):  # noqa: N802 - the http.server API
             path = self.path.rstrip("/")
-            if path not in (f"/{API_VERSION}/videos", f"/{API_VERSION}/clip"):
+            if path not in (
+                f"/{API_VERSION}/videos",
+                f"/{API_VERSION}/clip",
+                f"/{API_VERSION}/jobs",
+            ):
                 self._send(404, {"error": "not found"})
                 return
             length = int(self.headers.get("Content-Length", 0))
@@ -356,29 +442,38 @@ def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> No
                 return
 
             request = VideoRequest(**payload)
+
+            # Submit-and-poll: the only shape that survives a tunnel.
+            if path.endswith("/jobs"):
+                job_id = new_request_id()
+                provided = {
+                    field.name for field in VideoRequest.__dataclass_fields__.values()
+                }
+                JOBS.submit(
+                    job_id,
+                    lambda: run(request, device=device, provided=provided),
+                )
+                self._send(
+                    202,
+                    {
+                        "job_id": job_id,
+                        "status": "running",
+                        "poll": f"/{API_VERSION}/jobs/{job_id}",
+                        "clip": f"/{API_VERSION}/jobs/{job_id}/clip",
+                    },
+                )
+                return
+
             response = run(request, device=device, provided=set(payload.keys()))
 
-            # `/clip` answers with the MP4 itself, so a browser or the web
-            # app's proxy can stream it without a second round trip for the
-            # file. `/videos` stays the JSON contract.
+            # `/clip` answers with the MP4 itself. It blocks for the whole
+            # generate, so it is only usable on a LAN or a direct connection;
+            # over a tunnel use the job endpoints.
             if path.endswith("/clip"):
                 if response.status != "completed" or not response.video_path:
                     self._send(500, response.as_dict())
                     return
-                try:
-                    with open(response.video_path, "rb") as handle:
-                        data = handle.read()
-                except OSError as error:
-                    self._send(500, {"error": str(error)})
-                    return
-                self.send_response(200)
-                self.send_header("Content-Type", response.mime_type)
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("X-Honey-Model", response.model)
-                self.send_header("X-Honey-Prompt", response.effective_prompt)
-                self.send_header("X-Honey-Where", f"Colab GPU · {response.model}")
-                self.end_headers()
-                self.wfile.write(data)
+                self._send_clip(response.as_dict())
                 return
 
             self._send(200 if response.status == "completed" else 500, response.as_dict())
@@ -386,7 +481,8 @@ def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> No
         def log_message(self, format, *args):  # noqa: A002 - the http.server API
             print(f"[honey-vision] {format % args}")
 
-    server = HTTPServer((host, port), Handler)
+    # Threaded so a poll does not have to wait behind a running job.
+    server = ThreadingHTTPServer((host, port), Handler)
     print(f"[honey-vision] serving {API_VERSION} on http://{host}:{port}")
     server.serve_forever()
 
