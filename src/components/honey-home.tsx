@@ -69,7 +69,7 @@ export function HoneyHome() {
           <img
             src="/honey-mark.png"
             alt="HONEY AI Video"
-            className="size-11 shrink-0 object-contain drop-shadow-[0_8px_24px_color-mix(in_oklch,var(--aurora-2)_45%,transparent)]"
+            className="size-11 shrink-0 rounded-[0.95rem] ring-1 ring-[var(--glass-border)] shadow-[0_10px_28px_-12px_color-mix(in_oklch,var(--aurora-2)_65%,transparent)]"
           />
           <div className="leading-tight">
             <p className="text-sm font-semibold tracking-tight">HONEY Studio</p>

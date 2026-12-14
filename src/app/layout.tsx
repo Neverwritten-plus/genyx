@@ -29,12 +29,12 @@ export const metadata: Metadata = {
     title: "HONEY — AI Video Studio",
     description:
       "HONEY turns text and images into video. Run the HONEY model locally or HONEY Vision on an open-weight video foundation.",
-    images: [{ url: "/honey-logo.png", width: 1254, height: 1254 }],
+    images: [{ url: "/honey-og.png", width: 1200, height: 630 }],
   },
   twitter: {
     card: "summary_large_image",
     title: "HONEY — AI Video Studio",
-    images: ["/honey-logo.png"],
+    images: ["/honey-og.png"],
   },
 };
 
