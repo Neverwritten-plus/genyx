@@ -887,7 +887,7 @@ export function VideoStudio() {
                       key={asset.id}
                       type="button"
                       onClick={() => addAssetToTimeline(asset)}
-                      className="flex w-full items-center gap-2 rounded-lg border border-border bg-card px-2 py-1.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/5"
+                      className="flex w-full items-center gap-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass)] px-2 py-1.5 text-left backdrop-blur-md transition-colors hover:border-primary/40 hover:bg-primary/10"
                     >
                       <span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
                         {asset.kind === "audio" ? (
@@ -922,7 +922,7 @@ export function VideoStudio() {
                     key={preset.key}
                     type="button"
                     onClick={() => addText(preset.key as "title" | "subtitle" | "caption")}
-                    className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-left transition-colors hover:border-primary/40 hover:bg-primary/5"
+                    className="flex w-full items-center justify-between rounded-xl border border-[var(--glass-border)] bg-[var(--glass)] px-3 py-2 text-left backdrop-blur-md transition-colors hover:border-primary/40 hover:bg-primary/10"
                   >
                     <span>
                       <span className="block text-xs font-medium">{preset.label}</span>
@@ -960,7 +960,7 @@ export function VideoStudio() {
                       key={asset.id}
                       type="button"
                       onClick={() => addAssetToTimeline(asset)}
-                      className="flex w-full items-center gap-2 rounded-lg border border-border bg-card px-2 py-1.5 text-left hover:border-primary/40"
+                      className="flex w-full items-center gap-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass)] px-2 py-1.5 text-left backdrop-blur-md hover:border-primary/40"
                     >
                       <Music className="size-3.5 text-muted-foreground" />
                       <span className="min-w-0 flex-1 truncate text-xs">{asset.name}</span>
@@ -1047,7 +1047,7 @@ export function VideoStudio() {
         <div className="flex flex-col gap-3">
           <div className="surface-card overflow-hidden rounded-2xl p-3">
             <div
-              className="relative mx-auto flex w-full items-center justify-center overflow-hidden rounded-xl bg-neutral-950"
+              className="stage relative mx-auto flex w-full items-center justify-center overflow-hidden rounded-xl"
               style={{ aspectRatio: `${project.width} / ${project.height}`, maxHeight: "56vh" }}
             >
               <canvas ref={canvasRef} className="h-full w-full object-contain" />

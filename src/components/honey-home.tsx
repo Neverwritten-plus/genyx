@@ -4,7 +4,6 @@ import { useState } from "react";
 import {
   Clapperboard,
   Cpu,
-  Film,
   ShieldCheck,
   Sparkles,
   Wand2,
@@ -13,6 +12,7 @@ import {
 import { HoneyStudio } from "@/components/honey-studio";
 import { HoneyVisionStudio } from "@/components/honey-vision-studio";
 import { VideoStudio } from "@/components/video-studio";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 
 type StudioKey = "vision" | "honey" | "browser";
@@ -63,11 +63,14 @@ export function HoneyHome() {
       {/* ---------------------------------------------------------------- */}
       {/* Sidebar                                                          */}
       {/* ---------------------------------------------------------------- */}
-      <aside className="sticky top-0 z-30 flex shrink-0 items-center gap-3 border-b border-border bg-card/90 px-4 py-3 backdrop-blur lg:h-screen lg:w-64 lg:flex-col lg:items-stretch lg:border-b-0 lg:border-r lg:px-3 lg:py-5">
+      <aside className="glass-panel sticky top-0 z-30 flex shrink-0 items-center gap-3 px-4 py-3 lg:m-3 lg:h-[calc(100vh-1.5rem)] lg:w-64 lg:flex-col lg:items-stretch lg:rounded-3xl lg:px-3 lg:py-5">
         <div className="flex items-center gap-2.5 lg:px-2 lg:pb-5">
-          <span className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-            <Film className="size-5" aria-hidden />
-          </span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/honey-mark.png"
+            alt="HONEY AI Video"
+            className="size-11 shrink-0 object-contain drop-shadow-[0_8px_24px_color-mix(in_oklch,var(--aurora-2)_45%,transparent)]"
+          />
           <div className="leading-tight">
             <p className="text-sm font-semibold tracking-tight">HONEY Studio</p>
             <p className="text-[11px] text-muted-foreground">AI video workbench</p>
@@ -100,10 +103,15 @@ export function HoneyHome() {
           ))}
         </nav>
 
-        <div className="mt-auto hidden lg:block">
-          <div className="surface-soft flex items-start gap-2.5 rounded-xl p-3">
+        <div className="ml-2 lg:hidden">
+          <ThemeToggle />
+        </div>
+
+        <div className="mt-auto hidden lg:flex lg:flex-col lg:gap-3">
+          <ThemeToggle className="self-start" />
+          <div className="surface-soft flex items-start gap-2.5 rounded-2xl p-3">
             <ShieldCheck
-              className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+              className="mt-0.5 size-4 shrink-0 text-emerald-500"
               aria-hidden
             />
             <div className="space-y-0.5">
@@ -123,10 +131,10 @@ export function HoneyHome() {
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
         <header className="animate-rise flex flex-col gap-2">
           <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <Sparkles className="size-3.5" aria-hidden />
+            <Sparkles className="size-3.5 text-[var(--aurora-2)]" aria-hidden />
             {studio.label}
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          <h1 className="text-gradient text-3xl font-semibold tracking-tight sm:text-4xl">
             {studio.title}
           </h1>
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">

@@ -438,7 +438,7 @@ export function HoneyVisionStudio() {
             </div>
           )}
 
-          <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-3xl border border-border bg-neutral-950 shadow-sm">
+          <div className="stage flex aspect-video w-full items-center justify-center overflow-hidden rounded-3xl">
             {videoUrl ? (
               <video
                 src={videoUrl}
@@ -528,7 +528,7 @@ export function HoneyVisionStudio() {
         </CardContent>
       </Card>
 
-      <Card className="surface-card animate-rise rounded-3xl border-0">
+      <Card className="surface-card animate-rise rounded-3xl">
         <CardHeader>
           <CardTitle>Prompt</CardTitle>
           <CardDescription>

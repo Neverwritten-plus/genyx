@@ -266,7 +266,7 @@ export function HoneyStudio() {
           )}
         </div>
 
-        <div className="relative aspect-video w-full overflow-hidden rounded-3xl border border-border bg-neutral-950 shadow-sm">
+        <div className="stage relative aspect-video w-full overflow-hidden rounded-3xl">
           {videoUrl ? (
             <video
               src={videoUrl}
@@ -464,7 +464,7 @@ export function HoneyStudio() {
                 type="button"
                 onClick={() => setPrompt(suggestion)}
                 disabled={isLoading}
-                className="rounded-full border border-border/70 bg-card px-2.5 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-foreground disabled:opacity-50"
+                className="rounded-full border border-[var(--glass-border)] bg-[var(--glass)] px-2.5 py-1 text-left text-[11px] text-muted-foreground backdrop-blur-md transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-foreground disabled:opacity-50"
               >
                 {suggestion.length > 34
                   ? `${suggestion.slice(0, 34)}…`
@@ -579,7 +579,7 @@ export function HoneyStudio() {
           <CollapsibleTrigger asChild>
             <button
               type="button"
-              className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium transition-colors hover:bg-muted/50"
+              className="flex w-full items-center justify-between rounded-xl border border-[var(--glass-border)] bg-[var(--glass)] px-3 py-2 text-sm font-medium backdrop-blur-md transition-colors hover:bg-accent/50"
             >
               Fine controls
               <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
