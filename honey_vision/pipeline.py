@@ -92,6 +92,53 @@ def resolve_dtype(config: VisionConfig):
     return torch_dtype(config.dtype), None
 
 
+def _is_corrupt_weights(error: BaseException) -> bool:
+    """True when the error is a truncated or corrupt safetensors file.
+
+    A download that ran out of disk (or was interrupted) leaves a partial
+    `.safetensors`, and diffusers reports it as a header that is too large.
+    """
+
+    text = str(error).lower()
+    return "header too large" in text or "deserializing header" in text
+
+
+def _clear_cached_repo(repo_id: str) -> str | None:
+    """Delete a corrupt snapshot from the Hub cache. Returns the path removed."""
+
+    import shutil
+
+    try:
+        from huggingface_hub.constants import HF_HUB_CACHE
+    except Exception:  # pragma: no cover - older hub
+        return None
+
+    target = Path(HF_HUB_CACHE) / ("models--" + repo_id.replace("/", "--"))
+    if target.exists():
+        shutil.rmtree(target, ignore_errors=True)
+        return str(target)
+    return None
+
+
+def _load_pipeline(pipeline_class, config: VisionConfig, load_kwargs: dict):
+    """Load the fp16 variant when the repo has it, otherwise the plain files."""
+
+    errors: list[str] = []
+    for attempt in ("variant", "plain"):
+        try:
+            if attempt == "variant":
+                return pipeline_class.from_pretrained(
+                    config.repo_id, variant="fp16", **load_kwargs
+                )
+            return pipeline_class.from_pretrained(config.repo_id, **load_kwargs)
+        except Exception as error:  # pragma: no cover - depends on the hub
+            errors.append(f"{attempt}: {error}")
+    raise RuntimeError(
+        f"could not load {config.repo_id} ({config.facts.pipeline_class}):\n"
+        + "\n".join(errors)
+    )
+
+
 def build_pipeline(config: VisionConfig, device: str = "cuda"):
     """Load a foundation model with the memory strategy the config asks for.
 
@@ -120,22 +167,21 @@ def build_pipeline(config: VisionConfig, device: str = "cuda"):
     if quantization_config is not None:
         load_kwargs["quantization_config"] = quantization_config
 
-    errors: list[str] = []
-    for attempt in ("variant", "plain"):
-        try:
-            if attempt == "variant":
-                pipe = pipeline_class.from_pretrained(config.repo_id, variant="fp16", **load_kwargs)
-            else:
-                pipe = pipeline_class.from_pretrained(config.repo_id, **load_kwargs)
-            break
-        except Exception as error:  # pragma: no cover - depends on the hub
-            errors.append(f"{attempt}: {error}")
-            pipe = None
-    if pipe is None:
-        raise RuntimeError(
-            f"could not load {config.repo_id} ({config.facts.pipeline_class}):\n"
-            + "\n".join(errors)
+    try:
+        pipe = _load_pipeline(pipeline_class, config, load_kwargs)
+    except RuntimeError as error:
+        # A truncated download is recoverable: drop the bad snapshot and fetch
+        # it again rather than failing the whole request with a cryptic message.
+        if not _is_corrupt_weights(error):
+            raise
+        removed = _clear_cached_repo(config.repo_id)
+        if removed is None:
+            raise
+        print(
+            f"[honey-vision] the cached weights at {removed} were truncated; "
+            "cleared them and downloading again"
         )
+        pipe = _load_pipeline(pipeline_class, config, load_kwargs)
 
     if config.vae_tiling and hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_tiling"):
         pipe.vae.enable_tiling()

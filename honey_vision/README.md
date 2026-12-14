@@ -550,6 +550,13 @@ it through a **Cloudflare quick tunnel**, which needs no account and no token.
 3. In the studio's HONEY Vision tab, choose **Run on → Colab GPU**, paste the
    URL, and press **Test connection**. Then generate.
 
+The weights are **~29 GB** (the fp32 UMT5 text encoder is most of it), so the
+notebook caches them on Colab's local disk, not on Drive — a free Drive is
+15 GB and a download that runs out of room leaves a truncated `.safetensors`,
+which the loader reports as `Error while deserializing header: header too
+large`. If that error still appears, the loader clears the corrupt snapshot
+and fetches it again on the next run.
+
 The app reaches the worker through `POST /api/honey-vision/colab`, a thin
 proxy. Generation is a **job**, not a blocking call: `POST /v1/jobs` returns
 a `job_id` at once, the app polls `GET /v1/jobs/<id>`, and
