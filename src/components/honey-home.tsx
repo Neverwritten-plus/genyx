@@ -45,12 +45,12 @@ const STUDIOS: {
   },
   {
     key: "browser",
-    label: "Browser studio",
-    blurb: "Instant, no model",
+    label: "Video editor",
+    blurb: "Timeline, no model",
     icon: Clapperboard,
-    title: "Instant motion",
+    title: "Edit like a studio",
     description:
-      "A motion-graphics renderer that runs entirely in the tab. Nothing to download, nothing to wait for.",
+      "A multi-track timeline that runs in the tab: import clips, trim, split, crop, add titles and filters, sync lips to a voice track, then export.",
   },
 ];
 

@@ -365,19 +365,46 @@ under the field, and the report written next to the video says so too.
 
 The Next.js app is a three-studio workbench: HONEY Vision (an open-weight
 foundation on a free GPU), HONEY model (this repository's own model on CPU),
-and the browser studio (a motion-graphics renderer that needs no model). The
+and the video editor (a multi-track timeline that needs no model). The
 studios talk to the Python side through `python3 -m honey.runner`, which owns
 the checkpoint paths:
 
 ```
-GET  /api/honey/status   -> {"ready": true, "vaeCheckpoint": true, ...}
-POST /api/honey          -> { prompt, steps, guidance, seed, frames, fps, scale,
-                              dialogue, segments, image, strength } -> video/mp4
+GET  /api/honey/status    -> {"ready": true, "vaeCheckpoint": true, ...}
+POST /api/honey           -> { prompt, steps, guidance, seed, frames, fps, scale,
+                               dialogue, segments, image, strength } -> video/mp4
+POST /api/editor/lip-sync -> multipart { video, audio, strength } -> video/mp4
 ```
 
 `image` is a data URL of a start frame and `strength` is how much of it may
-change, so the same route serves text-to-video and image-to-video. The browser
-studio remains the instant path and needs none of this.
+change, so the same route serves text-to-video and image-to-video.
+
+### The video editor
+
+The editor runs entirely in the tab and is a real non-linear editor rather
+than a text-over-gradient renderer. It imports video, images and audio, and
+lays them on three lanes — video, text, audio. Each clip can be moved, trimmed
+from either edge, split at the playhead, duplicated or deleted. The inspector
+edits scale, position, rotation, opacity, fill/contain, four-sided crop,
+brightness/contrast/saturation/blur, volume, speed and timing. Titles are
+added at the playhead and styled in place. Export records the composed canvas
+and the mixed audio to WebM at the project's resolution.
+
+Lip sync is a tool in the same editor: pick a face clip and a voice track,
+and `POST /api/editor/lip-sync` runs `honey.lipsync`, which decodes the video,
+computes one loudness value per frame from the voice track, stretches the
+mouth region in step with it, muxes the audio back and returns an MP4 that is
+added to the timeline. It is the same loudness-driven approximation as the
+dialogue path — aligned to speech, not phoneme-accurate.
+
+### HONEY Vision on a free GPU
+
+The free GPU Space is shared per IP. When its ZeroGPU runs are spent the API
+returns that message verbatim, and the status route reports `quota: "spent"`.
+A Hugging Face token in the studio raises the limit; without one the Space
+cannot be called from this machine, and the app says so rather than silently
+falling back to a different model.
+
 
 ## Measured on this machine
 
@@ -422,6 +449,25 @@ finishes at 6/10 with a mean rank of 2.60 against 4/10 and 3.60 without it.
 The term does what it claims on this corpus. It is a real improvement and a
 small one — it is not a substitute for a bigger model or more data.
 
+### Why the sampled latents looked washed out
+
+The decoder was fixed but sampled clips were still soft. Measuring the real
+VAE latents against the latents the sampler produced showed why. On the same
+checkpoint the real latents had per-channel mean
+`[0.171, 0.400, 0.243, -0.705]` and std `[0.253, 0.575, 0.572, 0.774]`; the
+sampled latents had mean `[1.083, -0.659, -0.892, -0.793]` and std
+`[0.491, 1.009, 0.799, 1.095]`. The diffusion process assumes zero-mean,
+unit-variance data, and these latents are neither, so the sampler was landing
+in the wrong region of latent space and the decoder rendered it washed out.
+
+The fix is the standard LDM one: fit the latent statistics on real clips
+(`honey/models/latent_stats.npz`, mean `[0.101, 0.282, 0.161, -0.542]`, std
+`[0.300, 0.664, 0.613, 0.904]`), normalize before the U-Net and denormalize
+before the decoder, in both training and sampling. `honey/models/latent_stats.py`
+fits, loads, normalizes and denormalizes; `--fit-latent-stats` refits them.
+The mismatch is removed by construction; whether the model has learned to use
+the normalized space is what the resumed run is measuring.
+
 ## What to expect
 
 HONEY is a small model trained on a small dataset. On this CPU-scale setup the
@@ -440,6 +486,26 @@ Realism in this architecture comes from scale: a larger U-Net, a much larger
 and more diverse video corpus, far longer training, and higher-resolution
 latents. The pipeline here is built so that swapping in those things is
 configuration and data, not a rewrite — but this machine cannot train them.
+
+## What remains unresolved
+
+This is the honest ledger. Clips returned by HONEY Vision come from upstream
+pretrained models running on a Hugging Face Space; they are not evidence that
+independently trained HONEY weights have reached photorealism. What is still
+outstanding:
+
+- **Local GPU inference for HONEY Vision.** This machine has no CUDA device,
+  so the foundation cannot run here.
+- **Validated LoRA fine-tuning** of the foundation model at a quality worth
+  shipping.
+- **Dependable character consistency** across shots.
+- **Sustainable GPU hosting.** The free ZeroGPU quota is shared per IP and is
+  exhausted from this sandbox, so a user-supplied Hugging Face token is the
+  only way to call the Space from here.
+- **Quota and licence discipline.** Any public GPU service used must stay
+  within its quotas and its commercial-use policy.
+- **HONEY's own diffusion model** is still soft. The latent-normalization fix
+  and longer training are the levers on this hardware, not a claim of realism.
 
 ## Tests
 

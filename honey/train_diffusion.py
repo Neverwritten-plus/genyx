@@ -18,6 +18,12 @@ import torch
 from torch.utils.data import DataLoader
 
 from .caption_binding import binding_accuracy, caption_binding_loss
+from .models.latent_stats import (
+    DEFAULT_STATS_PATH as LATENT_STATS_PATH,
+    fit_latent_stats,
+    load_latent_stats,
+    normalize_latents,
+)
 from .config import get_config
 from .data.dataset import SyntheticVideoDataset, VideoClipDataset
 from .diffusion.schedule import GaussianDiffusion
@@ -201,6 +207,11 @@ def main() -> None:
         help="recompute the CLIP text standardisation statistics",
     )
     parser.add_argument(
+        "--fit-latent-stats",
+        action="store_true",
+        help="recompute the VAE latent mean and standard deviation",
+    )
+    parser.add_argument(
         "--caption-binding-weight",
         type=float,
         default=None,
@@ -271,6 +282,20 @@ def main() -> None:
         print(f"[honey] loaded VAE from {args.vae}")
     else:
         print("[honey] WARNING: no VAE checkpoint, latents come from an untrained VAE")
+
+    # The diffusion process assumes unit-scale, zero-mean data. The VAE's
+    # latents are neither, so they are normalised before the model sees
+    # them and the sampler inverts the same transform before decoding.
+    if args.fit_latent_stats or not LATENT_STATS_PATH.exists():
+        fit_latent_stats(vae, dataset, device)
+        print(f"[honey] wrote latent statistics to {LATENT_STATS_PATH}")
+    latent_mean, latent_std = load_latent_stats(device=device)
+    print(
+        "[honey] latent statistics: mean "
+        + ", ".join(f"{float(v):+.2f}" for v in latent_mean)
+        + " std "
+        + ", ".join(f"{float(v):.2f}" for v in latent_std)
+    )
 
     text_encoder = TextEncoder(
         model_dir=cfg.text_encoder_dir,
@@ -374,7 +399,7 @@ def main() -> None:
             video = batch["video"].to(device)
             with torch.no_grad(), autocast(device, cfg.train.mixed_precision):
                 latents = vae.encode(video)
-                latents = latents.float()
+                latents = normalize_latents(latents.float(), latent_mean, latent_std)
 
             captions_batch = [str(c) for c in batch["caption"]]
             context = text_encoder.encode_to_device(captions_batch, device)

@@ -21,6 +21,11 @@ import torch
 from .config import Config, get_config
 from .diffusion.schedule import GaussianDiffusion
 from .media import upscale_frames, write_video
+from .models.latent_stats import (
+    denormalize_latents,
+    load_latent_stats,
+    normalize_latents,
+)
 from .models.text_encoder import TextEncoder
 from .models.unet3d import UNet3D
 from .models.vae import VideoVAE
@@ -138,6 +143,8 @@ def image_to_latents(
     device: torch.device,
     resolution: int,
     frames: int,
+    latent_mean: torch.Tensor | None = None,
+    latent_std: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Encode a still frame into a latent clip of that frame.
 
@@ -157,7 +164,10 @@ def image_to_latents(
     clip = clip.to(device)
     with torch.no_grad():
         latents = vae.encode(clip)
-    return latents.float()
+    latents = latents.float()
+    if latent_mean is not None and latent_std is not None:
+        latents = normalize_latents(latents, latent_mean, latent_std)
+    return latents
 
 
 def checkpoint_config(path: str | Path) -> Config | None:
@@ -269,11 +279,19 @@ def main() -> None:
         f"[honey] sampling {args.prompt!r} ({args.steps} steps, cfg {args.guidance}, "
         f"{video_frames} frames at {args.fps} fps)"
     )
+    latent_mean, latent_std = load_latent_stats(device=device)
+
     shape = latent_shape(cfg, args.batch, video_frames)
     init_latents = None
     if args.start_image:
         init_latents = image_to_latents(
-            args.start_image, vae, device, cfg.data.resolution, video_frames
+            args.start_image,
+            vae,
+            device,
+            cfg.data.resolution,
+            video_frames,
+            latent_mean,
+            latent_std,
         )
         if init_latents.shape[0] == 1 and args.batch > 1:
             init_latents = init_latents.repeat(args.batch, 1, 1, 1, 1)
@@ -296,6 +314,7 @@ def main() -> None:
         strength=args.strength,
     )
 
+    latents = denormalize_latents(latents, latent_mean, latent_std)
     with torch.no_grad():
         video = vae.decode(latents)
     video = ((video + 1.0) * 127.5).clamp(0, 255).to(torch.uint8)
