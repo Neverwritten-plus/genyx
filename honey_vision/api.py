@@ -324,6 +324,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> No
                     {
                         "status": "ok",
                         "version": API_VERSION,
+                        "device": device,
                         "limits": LIMITS,
                     },
                 )
@@ -331,7 +332,8 @@ def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> No
             self._send(404, {"error": "not found"})
 
         def do_POST(self):  # noqa: N802 - the http.server API
-            if self.path.rstrip("/") != f"/{API_VERSION}/videos":
+            path = self.path.rstrip("/")
+            if path not in (f"/{API_VERSION}/videos", f"/{API_VERSION}/clip"):
                 self._send(404, {"error": "not found"})
                 return
             length = int(self.headers.get("Content-Length", 0))
@@ -355,6 +357,30 @@ def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> No
 
             request = VideoRequest(**payload)
             response = run(request, device=device, provided=set(payload.keys()))
+
+            # `/clip` answers with the MP4 itself, so a browser or the web
+            # app's proxy can stream it without a second round trip for the
+            # file. `/videos` stays the JSON contract.
+            if path.endswith("/clip"):
+                if response.status != "completed" or not response.video_path:
+                    self._send(500, response.as_dict())
+                    return
+                try:
+                    with open(response.video_path, "rb") as handle:
+                        data = handle.read()
+                except OSError as error:
+                    self._send(500, {"error": str(error)})
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", response.mime_type)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("X-Honey-Model", response.model)
+                self.send_header("X-Honey-Prompt", response.effective_prompt)
+                self.send_header("X-Honey-Where", f"Colab GPU · {response.model}")
+                self.end_headers()
+                self.wfile.write(data)
+                return
+
             self._send(200 if response.status == "completed" else 500, response.as_dict())
 
         def log_message(self, format, *args):  # noqa: A002 - the http.server API

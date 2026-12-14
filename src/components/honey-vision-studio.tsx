@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, ExternalLink, Film, ImagePlus, Loader2, Play, TriangleAlert, X } from "lucide-react";
+import { Download, ExternalLink, Film, ImagePlus, Loader2, PlugZap, Play, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -46,6 +46,15 @@ interface VisionState {
     weights?: string;
     error?: string;
     quota?: string;
+  };
+  colab?: {
+    available: boolean;
+    reachable: boolean;
+    url?: string;
+    hardware?: string;
+    weights?: string;
+    device?: string;
+    error?: string;
   };
   core?: {
     ready: boolean;
@@ -94,7 +103,11 @@ export function HoneyVisionStudio() {
   const [usedWhere, setUsedWhere] = useState<string | null>(null);
   const [sourceImage, setSourceImage] = useState<string | null>(null);
   const [token, setToken] = useState("");
-  const [backend, setBackend] = useState<"local" | "remote" | "core">("local");
+  const [colabUrl, setColabUrl] = useState("");
+  const [colabProbe, setColabProbe] = useState<{ ok: boolean; message: string } | null>(
+    null,
+  );
+  const [backend, setBackend] = useState<"local" | "remote" | "colab" | "core">("local");
   const fileInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -105,12 +118,15 @@ export function HoneyVisionStudio() {
         if (cancelled) return;
         setModel(data);
         // A machine with no GPU is not a machine that cannot make video, so
-        // the backend that can actually run is chosen for it: the free GPU
-        // Space when it has quota left, and HONEY Core, our own model,
-        // when the shared quota is spent.
+        // the backend that can actually run is chosen for it: a connected
+        // Colab GPU first, then the free GPU Space when it has quota left,
+        // then HONEY Core, our own model, when the shared quota is spent.
         if (!data.ready) {
           const quotaSpent = data.remote?.quota === "spent";
-          if ((data.remote?.available ?? false) && !quotaSpent) {
+          if (data.colab?.available ?? false) {
+            setBackend("colab");
+            if (data.colab?.url) setColabUrl(data.colab.url);
+          } else if ((data.remote?.available ?? false) && !quotaSpent) {
             setBackend("remote");
           } else if (data.core?.ready ?? false) {
             setBackend("core");
@@ -150,6 +166,41 @@ export function HoneyVisionStudio() {
     reader.readAsDataURL(file);
   }, []);
 
+  const probeColab = useCallback(async () => {
+    const url = colabUrl.trim();
+    if (!url) {
+      setColabProbe({ ok: false, message: "Paste the tunnel URL first." });
+      return;
+    }
+    setColabProbe({ ok: true, message: "Checking the worker…" });
+    try {
+      const response = await fetch(
+        `/api/honey-vision/colab?url=${encodeURIComponent(url)}`,
+      );
+      const data = (await response.json()) as {
+        reachable?: boolean;
+        device?: string;
+        error?: string;
+      };
+      if (data.reachable) {
+        setColabProbe({
+          ok: true,
+          message: `Connected — worker is serving ${data.device || "CUDA"}.`,
+        });
+      } else {
+        setColabProbe({
+          ok: false,
+          message: data.error || "The worker did not answer.",
+        });
+      }
+    } catch (err) {
+      setColabProbe({
+        ok: false,
+        message: err instanceof Error ? err.message : "Probe failed.",
+      });
+    }
+  }, [colabUrl]);
+
   const generate = useCallback(async () => {
     if (prompt.trim().length === 0) {
       setError("Write a prompt first.");
@@ -164,9 +215,11 @@ export function HoneyVisionStudio() {
       const endpoint =
         backend === "remote"
           ? "/api/honey-vision/space"
-          : backend === "core"
-            ? "/api/honey"
-            : "/api/honey-vision";
+          : backend === "colab"
+            ? "/api/honey-vision/colab"
+            : backend === "core"
+              ? "/api/honey"
+              : "/api/honey-vision";
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -181,6 +234,7 @@ export function HoneyVisionStudio() {
           // local model animates it from its own VAE latent.
           image: sourceImage ?? "",
           token: backend === "remote" ? token : "",
+          url: backend === "colab" ? colabUrl.trim() : "",
           ...(backend === "core" ? { frames: 24, fps: 12, scale: 4 } : {}),
         }),
       });
@@ -218,15 +272,26 @@ export function HoneyVisionStudio() {
     videoUrl,
     backend,
     token,
+    colabUrl,
   ]);
 
   const isLoading = status === "loading";
   const localReady = model !== null && model.ready;
   const remoteReady = model !== null && (model.remote?.available ?? false);
+  const colabReady = model !== null && (model.colab?.available ?? false);
   const coreReady = model !== null && (model.core?.ready ?? false);
-  const unavailable = model !== null && !localReady && !remoteReady && !coreReady;
+  // Colab is always offered: it needs nothing from this machine, only a URL
+  // the user pastes from their own notebook.
+  const unavailable =
+    model !== null && !localReady && !remoteReady && !colabReady && !coreReady;
   const canGenerate =
-    backend === "remote" ? remoteReady : backend === "core" ? coreReady : localReady;
+    backend === "colab"
+      ? colabReady || colabUrl.trim().length > 0
+      : backend === "remote"
+        ? remoteReady
+        : backend === "core"
+          ? coreReady
+          : localReady;
 
   return (
     <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)] lg:items-start">
@@ -355,21 +420,21 @@ export function HoneyVisionStudio() {
           {unavailable && (
             <Alert>
               <TriangleAlert className="size-4" />
-              <AlertTitle>No video backend available</AlertTitle>
+              <AlertTitle>No local backend on this machine</AlertTitle>
               <AlertDescription>
-                {model?.error ??
-                  "HONEY Vision needs either a CUDA GPU with the foundation weights installed, or a free GPU Space that is reachable from here. Neither is available right now."}
+                This machine has no CUDA GPU and the free Space is not usable
+                right now. Run the Colab notebook and paste its URL below to
+                generate on a free GPU.
               </AlertDescription>
             </Alert>
           )}
 
-          {!unavailable && (
-            <div className="space-y-2">
-              <Label htmlFor="vision-backend">Run on</Label>
+          <div className="space-y-2">
+            <Label htmlFor="vision-backend">Run on</Label>
               <Select
                 value={backend}
                 onValueChange={(value) =>
-                  setBackend(value as "local" | "remote" | "core")
+                  setBackend(value as "local" | "remote" | "colab" | "core")
                 }
                 disabled={isLoading}
               >
@@ -379,6 +444,10 @@ export function HoneyVisionStudio() {
                 <SelectContent>
                   <SelectItem value="local" disabled={!localReady}>
                     This machine {localReady ? "" : "(no GPU here)"}
+                  </SelectItem>
+                  <SelectItem value="colab">
+                    Colab GPU{" "}
+                    {colabReady ? "(connected)" : colabUrl.trim() ? "(URL set)" : "(paste a URL)"}
                   </SelectItem>
                   <SelectItem value="remote" disabled={!remoteReady}>
                     A free GPU{" "}
@@ -394,16 +463,59 @@ export function HoneyVisionStudio() {
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                {backend === "remote"
-                  ? model?.remote?.quota === "spent"
-                    ? "The shared free GPU quota for this machine is spent. A Hugging Face token raises it, and the clip is still generated on the Space — upstream open weights, unmodified."
-                    : `The clip is generated on ${model?.remote?.space ?? "a free GPU Space"} and comes back to the browser. The weights are the upstream open ones, unmodified.`
-                  : backend === "core"
-                    ? "HONEY, our own model, runs on the CPU of this machine. Every frame is synthesised from scratch."
-                    : "The foundation model runs locally on the GPU of this machine."}
+                {backend === "colab"
+                  ? "Your Colab GPU runs the notebook in honey_vision/notebooks/honey_vision_colab_worker.ipynb and exposes it through a free tunnel. The clip is generated on that GPU with the upstream open weights, unmodified."
+                  : backend === "remote"
+                    ? model?.remote?.quota === "spent"
+                      ? "The shared free GPU quota for this machine is spent. A Hugging Face token raises it, and the clip is still generated on the Space — upstream open weights, unmodified."
+                      : `The clip is generated on ${model?.remote?.space ?? "a free GPU Space"} and comes back to the browser. The weights are the upstream open ones, unmodified.`
+                    : backend === "core"
+                      ? "HONEY, our own model, runs on the CPU of this machine. Every frame is synthesised from scratch."
+                      : "The foundation model runs locally on the GPU of this machine."}
               </p>
-            </div>
-          )}
+
+              {backend === "colab" && (
+                <div className="space-y-1.5 pt-1">
+                  <Label htmlFor="vision-colab-url" className="text-xs">
+                    Colab worker URL
+                  </Label>
+                  <Input
+                    id="vision-colab-url"
+                    type="url"
+                    inputMode="url"
+                    placeholder="https://random-words.trycloudflare.com"
+                    value={colabUrl}
+                    onChange={(event) => setColabUrl(event.target.value)}
+                    disabled={isLoading}
+                    className="text-sm"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    onClick={probeColab}
+                    disabled={isLoading || colabUrl.trim().length === 0}
+                  >
+                    <PlugZap className="size-3.5" />
+                    Test connection
+                  </Button>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    Run the notebook, then paste the <code>trycloudflare.com</code>{" "}
+                    URL it prints. It stays in this tab only.
+                  </p>
+                  {colabProbe && (
+                    <p
+                      className={`text-[11px] leading-relaxed ${
+                        colabProbe.ok ? "text-emerald-600" : "text-destructive"
+                      }`}
+                    >
+                      {colabProbe.message}
+                    </p>
+                  )}
+                </div>
+              )}
+          </div>
 
           <div className="space-y-2">
             <Label htmlFor="vision-prompt">Prompt</Label>

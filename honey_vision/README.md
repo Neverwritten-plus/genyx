@@ -530,10 +530,37 @@ The thresholds live at the top of `acceptance.py` and are stated there.
 | [`notebooks/honey_vision_infer_colab.ipynb`](notebooks/honey_vision_infer_colab.ipynb) | baseline inference on a free Colab T4: preflight, download, smoke test, validate, benchmark |
 | [`notebooks/honey_vision_lora_colab.ipynb`](notebooks/honey_vision_lora_colab.ipynb) | baseline first, memory probe, then the LoRA run and the paired comparison |
 | [`notebooks/honey_vision_lora_kaggle.ipynb`](notebooks/honey_vision_lora_kaggle.ipynb) | the same on Kaggle, where the disk is big enough for the weights |
+| [`notebooks/honey_vision_colab_worker.ipynb`](notebooks/honey_vision_colab_worker.ipynb) | turn a Colab GPU into the web app's backend: runs `honey_vision.api` and publishes it through a free Cloudflare tunnel |
 
 The notebooks label their output: clips made before an adapter is applied are
 the **unmodified upstream model's** output, and clips made after are the
 **HONEY Vision fine-tune**. The two are never described as the same thing.
+
+## Running the studio on your own Colab GPU
+
+Colab gives roughly 30 GPU hours a week on the free tier, and it has no
+inbound network. The worker notebook solves both: it starts the reference
+server (`python3 -m honey_vision.api --device cuda`) on the GPU and exposes
+it through a **Cloudflare quick tunnel**, which needs no account and no token.
+
+1. Open `notebooks/honey_vision_colab_worker.ipynb` in Colab and set
+   *Runtime → Change runtime type → T4 GPU*.
+2. **Run all.** It installs the GPU dependencies, clones the repo, starts the
+   server, starts the tunnel, and prints a `https://….trycloudflare.com` URL.
+3. In the studio's HONEY Vision tab, choose **Run on → Colab GPU**, paste the
+   URL, and press **Test connection**. Then generate.
+
+The app reaches the worker through `POST /api/honey-vision/colab`, a thin
+proxy to the worker's `/v1/clip`, which answers with the MP4 itself. The
+status route probes the worker's `/health` and reports it as a third backend
+next to the free Space and HONEY Core; it never invents a backend, so a URL
+that does not answer is reported as unreachable rather than used.
+
+The clip is generated on the Colab GPU with the **upstream open weights,
+unmodified**. It is not a HONEY-trained model, and the studio labels it that
+way. Respect Colab's own terms and quotas: the free tier is for interactive
+use, and a session that ends takes the tunnel URL with it — run the notebook
+again and paste the new one.
 
 ## Video Studio
 

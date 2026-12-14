@@ -501,9 +501,14 @@ outstanding:
 - **Dependable character consistency** across shots.
 - **Sustainable GPU hosting.** The free ZeroGPU quota is shared per IP and is
   exhausted from this sandbox, so a user-supplied Hugging Face token is the
-  only way to call the Space from here.
+  only way to call the Space from here. A **Colab GPU** is now a real
+  alternative: the worker notebook in `honey_vision/notebooks/` runs the
+  server and publishes it through a free tunnel, and the studio has a
+  **Colab GPU** backend that proxies to it. It is still a session a person
+  starts and stops, not always-on hosting.
 - **Quota and licence discipline.** Any public GPU service used must stay
-  within its quotas and its commercial-use policy.
+  within its quotas and its commercial-use policy — including Colab's free
+  tier, which is for interactive use and ends sessions.
 - **HONEY's own diffusion model** is still soft. The latent-normalization fix
   and longer training are the levers on this hardware, not a claim of realism.
 

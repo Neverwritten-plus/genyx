@@ -112,6 +112,7 @@ def status() -> dict:
         "defaultModel": get_config("wan-1.3b-t2v").repo_id,
         "remote": remote_status(),
         "core": core_status(),
+        "colab": colab_status(),
         "note": (
             "HONEY Vision runs a pretrained open-weight video foundation. "
             "It needs a CUDA GPU and a local copy of the weights to run "
@@ -120,6 +121,64 @@ def status() -> dict:
             "See honey_vision/README.md."
         ),
     }
+
+
+def colab_status() -> dict:
+    """Describe the Colab GPU path: a user-run notebook behind a tunnel.
+
+    Colab has no inbound network, so the notebook runs the reference server
+    and publishes it through a Cloudflare quick tunnel, which needs no
+    account. The worker URL is set with `HONEY_COLAB_URL` (or saved once in
+    `~/.cache/honey/colab.json`). Nothing here fabricates a backend: the
+    probe is a real HTTP request to the worker's `/health`, and a URL that
+    does not answer is reported as unreachable.
+    """
+
+    import json
+    import os
+    import urllib.request
+    from pathlib import Path
+
+    cache = Path.home() / ".cache" / "honey" / "colab.json"
+    url = os.environ.get("HONEY_COLAB_URL", "").strip()
+    if not url and cache.exists():
+        try:
+            url = str(json.loads(cache.read_text()).get("url") or "").strip()
+        except (OSError, ValueError):
+            url = ""
+
+    result: dict[str, object] = {
+        "available": False,
+        "reachable": False,
+        "url": url,
+        "hardware": "Google Colab GPU (T4 / L4, free tier)",
+        "weights": "upstream open weights, unmodified",
+        "error": "",
+    }
+
+    if not url:
+        result["error"] = (
+            "No Colab worker URL set. Run the Colab notebook and paste the "
+            "tunnel URL into the studio, or set HONEY_COLAB_URL."
+        )
+        return result
+
+    try:
+        request = urllib.request.Request(
+            f"{url.rstrip('/')}/health", headers={"User-Agent": "honey-vision"}
+        )
+        with urllib.request.urlopen(request, timeout=8) as response:
+            payload = json.loads(response.read().decode() or "{}")
+        result["reachable"] = True
+        result["available"] = payload.get("status") == "ok"
+        result["device"] = payload.get("device", "")
+        result["version"] = payload.get("version", "")
+        if result["available"]:
+            result["hardware"] = f"Colab GPU · {payload.get('device', 'CUDA')}"
+    except Exception as error:  # noqa: BLE001 - any failure is "unreachable"
+        result["error"] = f"The Colab worker did not answer: {error}"
+
+    return result
 
 
 def remote_status() -> dict:
