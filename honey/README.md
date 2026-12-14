@@ -425,11 +425,21 @@ small one — it is not a substitute for a bigger model or more data.
 ## What to expect
 
 HONEY is a small model trained on a small dataset. On this CPU-scale setup the
-output is a low-resolution, blurry, roughly-coloured clip that moves — not
-photoreal footage. Realism in this architecture comes from scale: a larger
-U-Net, a much larger and more diverse video corpus, far longer training, and a
-perceptual decoder loss. The pipeline here is built so that swapping in those
-things is configuration and data, not a rewrite.
+output is a low-resolution, blurry clip that moves — not photoreal footage, and
+not close to a hosted model. Be clear about which part is which:
+
+- The **decoder** now reconstructs real frames well: given a real clip it
+  returns the scene at MAE 18.5 with 90% of the contrast, and the face, the
+  objects and the layout are recognisable.
+- The **diffusion model** still samples a soft, roughly-placed scene from a
+  prompt rather than a sharp one. Its caption retrieval is 5/10 (chance 1/10),
+  so it reads the prompt and places content, but 64×64 latents from a 5M
+  parameter U-Net cannot resolve a face.
+
+Realism in this architecture comes from scale: a larger U-Net, a much larger
+and more diverse video corpus, far longer training, and higher-resolution
+latents. The pipeline here is built so that swapping in those things is
+configuration and data, not a rewrite — but this machine cannot train them.
 
 ## Tests
 
