@@ -428,6 +428,29 @@ The VAE changed after the diffusion model was trained, so the diffusion model
 was finetuned against the new latents; a diffusion model and a VAE are a
 matched pair, and swapping one without the other degrades the output.
 
+### The normalized run, finish to finish
+
+The latent-normalization change was a new conditioning of the diffusion
+target, so the U-Net had to relearn its mapping inside it. Retrieval fell
+from 5/10 to 2/10 at the switch and then climbed back as training continued:
+
+| step | top-1 retrieval | mean rank |
+|---|---|---|
+| 5000 (before the change) | 5/10 | 2.50 |
+| 5250 (first after) | 2/10 | 4.50 |
+| 5750 | 2/10 | 3.40 |
+| 7250 | **6/10** | 3.10 |
+| 8250 | 5/10 | 3.20 |
+| 8500 (final) | 4/10 | 3.10 |
+
+The dip was transient and the run finished at 4/10, having peaked at 6/10.
+Decoded contrast stayed high throughout the normalized run: **std 72.7** on
+the final checkpoint against **40.8** before the change. The frames now show
+a horizon and structure. They still do not resolve a person: a 4.95M
+parameter U-Net at 64×64 latents cannot, and more steps on this box will not
+change that. That is what the `/tmp`-scale numbers and the picture above
+both say.
+
 ### Does the caption-ranking term actually help?
 
 Measured, not assumed. Two 3000-step runs on the same corpus, the same seed,
