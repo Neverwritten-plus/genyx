@@ -16,11 +16,38 @@ import torch
 import torch.nn as nn
 
 
+def configure_threads(threads: int | None = None) -> int:
+    """Tell torch how many CPU threads to use.
+
+    torch defaults to one thread unless it is told otherwise, which leaves
+    most of the machine idle. On the two-core development box that is nearly
+    a factor of two of training throughput left on the table. The count can be
+    overridden with `HONEY_THREADS`; otherwise it follows the number of cores.
+    """
+
+    if threads is None:
+        override = os.environ.get("HONEY_THREADS")
+        if override:
+            threads = int(override)
+        else:
+            threads = os.cpu_count() or 1
+    threads = max(1, int(threads))
+    torch.set_num_threads(threads)
+    try:
+        torch.set_num_interop_threads(max(1, threads // 2))
+    except RuntimeError:
+        # The inter-op pool can only be set once, before any parallel work.
+        # A second call (or an import order that already did) is harmless.
+        pass
+    return threads
+
+
 def seed_everything(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     os.environ["PYTHONHASHSEED"] = str(seed)
+    configure_threads()
 
 
 def pick_device(requested: str = "auto") -> torch.device:

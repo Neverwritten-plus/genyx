@@ -80,6 +80,10 @@ class DataConfig:
     max_clips_per_video: int = 4
     num_workers: int = 2
     samples_per_epoch: int = 2000
+    #: Encode the corpus with the frozen VAE once and train on the cached
+    #: latents, instead of re-encoding every clip on every step. Roughly a
+    #: third of a CPU step is spent in the encoder; the cache removes it.
+    cache_latents: bool = True
 
 
 @dataclass

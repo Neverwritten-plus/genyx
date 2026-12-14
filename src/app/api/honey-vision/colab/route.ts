@@ -38,6 +38,32 @@ function base(url: string) {
   return url.replace(/\/$/, "");
 }
 
+const TRANSIENT_STATUS = new Set([502, 503, 504]);
+
+async function fetchWithRetry(
+  target: string,
+  init: RequestInit,
+  attempts = 3,
+  pauseMs = 1500,
+): Promise<Response> {
+  let lastError: unknown = null;
+  let lastResponse: Response | null = null;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const response = await fetch(target, init);
+      if (!TRANSIENT_STATUS.has(response.status)) return response;
+      lastResponse = response;
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt < attempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    }
+  }
+  if (lastResponse) return lastResponse;
+  throw lastError;
+}
+
 async function remember(url: string) {
   await mkdir(path.dirname(CACHE_FILE), { recursive: true }).catch(() => undefined);
   await writeFile(CACHE_FILE, JSON.stringify({ url, at: Date.now() })).catch(
@@ -65,7 +91,7 @@ export async function GET(request: Request) {
     const clip = params.get("clip") === "1";
     let response: Response;
     try {
-      response = await fetch(
+      response = await fetchWithRetry(
         `${base(url)}/v1/jobs/${encodeURIComponent(jobId)}${clip ? "/clip" : ""}`,
         { signal: AbortSignal.timeout(45_000), cache: "no-store" },
       );
@@ -74,7 +100,7 @@ export async function GET(request: Request) {
         {
           error: `Could not reach the worker: ${
             error instanceof Error ? error.message : "unknown error"
-          }`,
+          }. The Colab session or its tunnel may have dropped — check the notebook.`,
         },
         { status: 502 },
       );

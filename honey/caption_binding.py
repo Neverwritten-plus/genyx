@@ -47,6 +47,29 @@ def pair_captions(context: torch.Tensor, generator: torch.Generator | None = Non
     return torch.roll(context, shifts=shift, dims=0)
 
 
+def _paired_predictions(
+    unet,
+    noisy: torch.Tensor,
+    t: torch.Tensor,
+    context: torch.Tensor,
+    wrong_context: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Run the model on the correct and wrong captions in one pass.
+
+    The two captions share the same noisy latent, so they can be stacked into
+    a single batch of twice the size. On CPU that is noticeably cheaper than
+    two separate calls — the same work, but half the kernel launches — and it
+    is mathematically identical to running them one after the other.
+    """
+
+    batch = noisy.shape[0]
+    paired_noisy = torch.cat([noisy, noisy], dim=0)
+    paired_t = torch.cat([t, t], dim=0)
+    paired_context = torch.cat([context, wrong_context], dim=0)
+    output = unet(paired_noisy, paired_t, paired_context)
+    return output[:batch], output[batch:]
+
+
 def caption_binding_loss(
     unet,
     noisy: torch.Tensor,
@@ -67,8 +90,9 @@ def caption_binding_loss(
 
     wrong_context = pair_captions(context, generator)
 
-    prediction = unet(noisy, t, context)
-    wrong_prediction = unet(noisy, t, wrong_context)
+    prediction, wrong_prediction = _paired_predictions(
+        unet, noisy, t, context, wrong_context
+    )
 
     per_clip = ((prediction - target) ** 2).flatten(start_dim=1).mean(dim=1)
     wrong_per_clip = ((wrong_prediction - target) ** 2).flatten(start_dim=1).mean(dim=1)
@@ -97,8 +121,9 @@ def binding_accuracy(
     wrong_context = pair_captions(context, generator)
 
     with torch.no_grad():
-        prediction = unet(noisy, t, context)
-        wrong_prediction = unet(noisy, t, wrong_context)
+        prediction, wrong_prediction = _paired_predictions(
+            unet, noisy, t, context, wrong_context
+        )
 
         per_clip = ((prediction - target) ** 2).flatten(start_dim=1).mean(dim=1)
         wrong_per_clip = ((wrong_prediction - target) ** 2).flatten(start_dim=1).mean(dim=1)

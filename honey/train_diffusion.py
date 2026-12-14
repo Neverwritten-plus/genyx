@@ -25,6 +25,7 @@ from .models.latent_stats import (
     normalize_latents,
 )
 from .config import get_config
+from .data import latent_cache
 from .data.dataset import SyntheticVideoDataset, VideoClipDataset
 from .diffusion.schedule import GaussianDiffusion
 from .models.text_encoder import TextEncoder
@@ -186,6 +187,11 @@ def main() -> None:
     )
     parser.add_argument("--resolution", type=int, default=None, help="training resolution")
     parser.add_argument("--frames", type=int, default=None, help="frames per clip")
+    parser.add_argument(
+        "--train-dir",
+        default=None,
+        help="directory of training videos (overrides the config's train_dir)",
+    )
     parser.add_argument("--vae", default=None, help="path to a trained VAE checkpoint")
     parser.add_argument("--output", default=None)
     parser.add_argument("--resume", default=None)
@@ -229,6 +235,13 @@ def main() -> None:
         default=None,
         help="apply the caption-ranking loss every N steps",
     )
+    parser.add_argument(
+        "--cache-latents",
+        dest="cache_latents",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="encode the corpus once and train on cached latents (default: on)",
+    )
     args = parser.parse_args()
 
     cfg = get_config(args.preset)
@@ -248,6 +261,8 @@ def main() -> None:
         cfg.data.resolution = args.resolution
     if args.frames is not None:
         cfg.data.frames = args.frames
+    if args.train_dir is not None:
+        cfg.data.train_dir = args.train_dir
     if args.output:
         cfg.train.checkpoint_dir = args.output
     if args.text_lr_multiplier is not None:
@@ -260,19 +275,14 @@ def main() -> None:
         cfg.train.caption_binding_margin = args.caption_binding_margin
     if args.caption_binding_every is not None:
         cfg.train.caption_binding_every = args.caption_binding_every
+    if args.cache_latents is not None:
+        cfg.data.cache_latents = args.cache_latents
 
     seed_everything(cfg.train.seed)
     device = pick_device(args.device if args.device != "auto" else cfg.train.device)
     print(f"[honey] training diffusion on {device}")
 
     dataset = build_dataset(cfg, args.synthetic)
-    loader = DataLoader(
-        dataset,
-        batch_size=cfg.train.batch_size,
-        shuffle=True,
-        num_workers=cfg.train.num_workers,
-        drop_last=True,
-    )
     captions = list(dict.fromkeys(str(c) for c in dataset.captions))
     print(f"[honey] {len(dataset)} clips, {len(captions)} unique captions")
 
@@ -295,6 +305,42 @@ def main() -> None:
         + ", ".join(f"{float(v):+.2f}" for v in latent_mean)
         + " std "
         + ", ".join(f"{float(v):.2f}" for v in latent_std)
+    )
+
+    # The diffusion stage never trains the VAE, so the corpus is encoded once
+    # and the training loop reads latents instead of pixels. The cache is keyed
+    # on the encoder and the clip shape, so a retrained VAE or a new resolution
+    # rebuilds it rather than training on stale latents.
+    train_data = dataset
+    if cfg.data.cache_latents and not args.synthetic:
+        cache_path = latent_cache.cache_path_for(cfg)
+        meta = latent_cache.cache_meta(
+            cfg, vae_path=args.vae or "", latent_stats_path=LATENT_STATS_PATH
+        )
+        cached = latent_cache.load_latent_cache(cache_path, meta)
+        if cached is None:
+            print(f"[honey] building latent cache at {cache_path}")
+            cached = latent_cache.build_latent_cache(
+                vae,
+                dataset,
+                device,
+                cache_path,
+                meta,
+                latent_mean,
+                latent_std,
+                batch_size=max(cfg.train.batch_size, 4),
+                num_workers=min(cfg.data.num_workers, 2),
+            )
+        else:
+            print(f"[honey] reusing latent cache at {cache_path}")
+        train_data = cached
+
+    loader = DataLoader(
+        train_data,
+        batch_size=cfg.train.batch_size,
+        shuffle=True,
+        num_workers=cfg.data.num_workers if train_data is dataset else 0,
+        drop_last=True,
     )
 
     text_encoder = TextEncoder(
@@ -396,10 +442,17 @@ def main() -> None:
             for group in optimizer.param_groups:
                 group["lr"] = lr * group.get("lr_scale", 1.0)
 
-            video = batch["video"].to(device)
-            with torch.no_grad(), autocast(device, cfg.train.mixed_precision):
-                latents = vae.encode(video)
-                latents = normalize_latents(latents.float(), latent_mean, latent_std)
+            # The cached path hands over pre-encoded, normalised latents; the
+            # uncached one encodes the clip here. Either way the model below
+            # only ever sees latents.
+            if "latent" in batch:
+                latents = batch["latent"].to(device).float()
+            else:
+                video = batch["video"].to(device)
+                with torch.no_grad(), autocast(device, cfg.train.mixed_precision):
+                    latents = vae.encode(video)
+                    latents = normalize_latents(latents.float(), latent_mean, latent_std)
+            batch_size = latents.shape[0]
 
             captions_batch = [str(c) for c in batch["caption"]]
             context = text_encoder.encode_to_device(captions_batch, device)
@@ -422,7 +475,7 @@ def main() -> None:
                     drop[:, None, None], null_context.expand_as(context), context
                 )
 
-            t = torch.randint(0, cfg.diffusion.timesteps, (video.shape[0],), device=device)
+            t = torch.randint(0, cfg.diffusion.timesteps, (batch_size,), device=device)
             noise = torch.randn_like(latents)
             x_t = diffusion.q_sample(latents, t, noise)
 

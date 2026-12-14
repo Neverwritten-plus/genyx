@@ -72,6 +72,11 @@ def main() -> None:
     parser.add_argument("--resolution", type=int, default=None, help="training resolution")
     parser.add_argument("--frames", type=int, default=None, help="frames per clip")
     parser.add_argument(
+        "--train-dir",
+        default=None,
+        help="directory of training videos (overrides the config's train_dir)",
+    )
+    parser.add_argument(
         "--perceptual",
         default=None,
         choices=("none", "grad", "vgg"),
@@ -104,6 +109,8 @@ def main() -> None:
         cfg.data.resolution = args.resolution
     if args.frames is not None:
         cfg.data.frames = args.frames
+    if args.train_dir is not None:
+        cfg.data.train_dir = args.train_dir
     if args.perceptual is not None:
         cfg.train.perceptual_kind = args.perceptual
         if args.perceptual_weight is None and args.perceptual != "none":

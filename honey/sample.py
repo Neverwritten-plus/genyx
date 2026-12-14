@@ -66,6 +66,7 @@ def load_weights(
     path: str | Path,
     device: torch.device,
     use_ema: bool = True,
+    ema_weight: float = 1.0,
 ) -> int:
     """Load a checkpoint into `model`, preferring the EMA weights when present.
 
@@ -74,6 +75,11 @@ def load_weights(
     of the random initialisation; sampling from it produces coloured noise
     even when the raw weights are good. Those checkpoints fall back to the raw
     weights.
+
+    `ema_weight` blends the two: 1.0 is the pure EMA, 0.0 the raw weights, and
+    anything between interpolates them. On a short CPU run the EMA can be
+    oversmoothed — sharper, if noisier, samples come from leaning towards the
+    raw weights — so the blend is exposed rather than fixed.
     """
 
     payload = torch.load(path, map_location=device, weights_only=False)
@@ -84,7 +90,27 @@ def load_weights(
         if "shadow" in ema_state:
             steps = int(ema_state.get("steps", 0))
             if steps >= 50:
-                state = ema_state["shadow"]
+                shadow = ema_state["shadow"]
+                weight = max(0.0, min(1.0, float(ema_weight)))
+                if weight >= 1.0:
+                    state = shadow
+                elif weight <= 0.0:
+                    pass
+                else:
+                    blended = {}
+                    for key, value in state.items():
+                        if (
+                            key in shadow
+                            and value.is_floating_point()
+                            and shadow[key].shape == value.shape
+                        ):
+                            blended[key] = (
+                                weight * shadow[key].detach().float()
+                                + (1.0 - weight) * value.detach().float()
+                            ).to(value.dtype)
+                        else:
+                            blended[key] = value
+                    state = blended
             else:
                 print(f"[honey] EMA of {path} has only {steps} steps, using raw weights")
         else:
@@ -223,6 +249,12 @@ def main() -> None:
         help="with --start-image, how much of the frame may change (0..1)",
     )
     parser.add_argument("--no-ema", action="store_true", help="use raw weights, not EMA")
+    parser.add_argument(
+        "--ema-weight",
+        type=float,
+        default=1.0,
+        help="blend of EMA (1.0) and raw (0.0) weights; ignored with --no-ema",
+    )
     args = parser.parse_args()
 
     cfg = get_config(args.preset)
@@ -252,13 +284,13 @@ def main() -> None:
     unet = build_unet(cfg, device).eval()
 
     if Path(args.vae).exists():
-        step = load_weights(vae, args.vae, device, use_ema=not args.no_ema)
+        step = load_weights(vae, args.vae, device, use_ema=not args.no_ema, ema_weight=args.ema_weight)
         print(f"[honey] loaded VAE (step {step})")
     else:
         print(f"[honey] WARNING: no VAE checkpoint at {args.vae}, using random weights")
 
     if Path(args.unet).exists():
-        step = load_weights(unet, args.unet, device, use_ema=not args.no_ema)
+        step = load_weights(unet, args.unet, device, use_ema=not args.no_ema, ema_weight=args.ema_weight)
         print(f"[honey] loaded diffusion U-Net (step {step})")
     else:
         print(f"[honey] WARNING: no diffusion checkpoint at {args.unet}, using random weights")

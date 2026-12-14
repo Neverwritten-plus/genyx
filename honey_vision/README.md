@@ -531,24 +531,30 @@ The thresholds live at the top of `acceptance.py` and are stated there.
 | [`notebooks/honey_vision_lora_colab.ipynb`](notebooks/honey_vision_lora_colab.ipynb) | baseline first, memory probe, then the LoRA run and the paired comparison |
 | [`notebooks/honey_vision_lora_kaggle.ipynb`](notebooks/honey_vision_lora_kaggle.ipynb) | the same on Kaggle, where the disk is big enough for the weights |
 | [`notebooks/honey_vision_colab_worker.ipynb`](notebooks/honey_vision_colab_worker.ipynb) | turn a Colab GPU into the web app's backend: runs `honey_vision.api` and publishes it through a free Cloudflare tunnel |
+| [`notebooks/honey_vision_kaggle_worker.ipynb`](notebooks/honey_vision_kaggle_worker.ipynb) | the same on a Kaggle GPU (T4 x2), with the cache on Kaggle's local disk and no Drive needed |
 
 The notebooks label their output: clips made before an adapter is applied are
 the **unmodified upstream model's** output, and clips made after are the
 **HONEY Vision fine-tune**. The two are never described as the same thing.
 
-## Running the studio on your own Colab GPU
+## Running the studio on your own Colab or Kaggle GPU
 
-Colab gives roughly 30 GPU hours a week on the free tier, and it has no
-inbound network. The worker notebook solves both: it starts the reference
-server (`python3 -m honey_vision.api --device cuda`) on the GPU and exposes
-it through a **Cloudflare quick tunnel**, which needs no account and no token.
+Colab and Kaggle each give roughly 30 GPU hours a week on the free tier, and
+neither has inbound network. The worker notebooks solve both: they start the
+reference server (`python3 -m honey_vision.api --device cuda`) on the GPU and
+expose it through a **Cloudflare quick tunnel**, which needs no account and no
+token.
 
-1. Open `notebooks/honey_vision_colab_worker.ipynb` in Colab and set
-   *Runtime → Change runtime type → T4 GPU*.
+1. Open `notebooks/honey_vision_colab_worker.ipynb` in Colab (set
+   *Runtime → Change runtime type → T4 GPU*) or
+   `notebooks/honey_vision_kaggle_worker.ipynb` on Kaggle (set
+   *Accelerator → GPU T4 x2* and **Internet → on** in Notebook options).
 2. **Run all.** It installs the GPU dependencies, clones the repo, starts the
    server, starts the tunnel, and prints a `https://….trycloudflare.com` URL.
 3. In the studio's HONEY Vision tab, choose **Run on → Colab GPU**, paste the
-   URL, and press **Test connection**. Then generate.
+   URL, and press **Test connection**. Then generate. The field accepts the
+   Kaggle worker's URL too; Kaggle is the better fallback when Colab's GPU
+   quota is used up.
 
 The weights are **~29 GB** (the fp32 UMT5 text encoder is most of it), so the
 notebook caches them on Colab's local disk, not on Drive — a free Drive is

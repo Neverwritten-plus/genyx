@@ -188,7 +188,7 @@ export function HoneyVisionStudio() {
         setColabProbe({
           ok: false,
           message:
-            "This worker is an older build without the job API. Restart the Colab runtime (Runtime → Restart session) and Run all, then reconnect.",
+            "This worker is an older build without the job API. Restart the runtime (Colab: Runtime → Restart session; Kaggle: Run → Restart & clear cell outputs), Run all, then reconnect.",
         });
       } else if (data.reachable) {
         setColabProbe({
@@ -239,18 +239,40 @@ export function HoneyVisionStudio() {
     const deadline = Date.now() + 30 * 60 * 1000;
     const began = Date.now();
     let completed = false;
+    let misses = 0;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 5000));
-      const statusResponse = await fetch(
-        `/api/honey-vision/colab?url=${encodeURIComponent(url)}&job=${encodeURIComponent(jobId)}`,
-      );
+      const seconds = Math.round((Date.now() - began) / 1000);
+      let statusResponse: Response;
+      try {
+        statusResponse = await fetch(
+          `/api/honey-vision/colab?url=${encodeURIComponent(url)}&job=${encodeURIComponent(jobId)}`,
+        );
+      } catch {
+        misses += 1;
+        if (misses >= 12) {
+          throw new Error("Lost contact with the Colab worker. The session or tunnel may have dropped.");
+        }
+        setColabStage(`Reconnecting to the Colab worker… ${seconds}s`);
+        continue;
+      }
       const statusData = (await statusResponse.json().catch(() => null)) as
         | { status?: string; error?: string }
         | null;
       if (!statusResponse.ok) {
-        throw new Error(statusData?.error ?? `The worker returned ${statusResponse.status}.`);
+        // A quick tunnel can answer 502/504 while it reconnects; only give up
+        // after a sustained outage rather than failing on one blip.
+        misses += 1;
+        if (misses >= 12) {
+          throw new Error(
+            statusData?.error ??
+              `Lost contact with the Colab worker (HTTP ${statusResponse.status}).`,
+          );
+        }
+        setColabStage(`Reconnecting to the Colab worker… ${seconds}s`);
+        continue;
       }
-      const seconds = Math.round((Date.now() - began) / 1000);
+      misses = 0;
       if (statusData?.status === "completed") {
         completed = true;
         break;
@@ -521,8 +543,8 @@ export function HoneyVisionStudio() {
               <AlertTitle>No local backend on this machine</AlertTitle>
               <AlertDescription>
                 This machine has no CUDA GPU and the free Space is not usable
-                right now. Run the Colab notebook and paste its URL below to
-                generate on a free GPU.
+                right now. Run the Colab or Kaggle worker notebook and paste
+                its URL below to generate on a free GPU.
               </AlertDescription>
             </Alert>
           )}
@@ -562,7 +584,7 @@ export function HoneyVisionStudio() {
               </Select>
               <p className="text-xs text-muted-foreground">
                 {backend === "colab"
-                  ? "Your Colab GPU runs the notebook in honey_vision/notebooks/honey_vision_colab_worker.ipynb and exposes it through a free tunnel. The clip is generated on that GPU with the upstream open weights, unmodified."
+                  ? "Your Colab or Kaggle GPU runs honey_vision/notebooks/honey_vision_colab_worker.ipynb (or honey_vision_kaggle_worker.ipynb) and exposes it through a free tunnel. The clip is generated on that GPU with the upstream open weights, unmodified."
                   : backend === "remote"
                     ? model?.remote?.quota === "spent"
                       ? "The shared free GPU quota for this machine is spent. A Hugging Face token raises it, and the clip is still generated on the Space — upstream open weights, unmodified."
