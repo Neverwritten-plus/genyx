@@ -23,6 +23,12 @@ from pathlib import Path
 
 API_VERSION = "v1"
 
+#: Capabilities this build of the server exposes. A client (and the Colab
+#: notebook) can read this from `/health` to tell a current server from one
+#: started before a feature existed — a stale process on the same port would
+#: otherwise answer with a 404 that looks like a client bug.
+FEATURES = ("jobs",)
+
 #: The limits the contract guarantees. A request outside them is rejected
 #: with a clear error rather than being silently clamped.
 LIMITS = {
@@ -366,6 +372,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> No
                     {
                         "status": "ok",
                         "version": API_VERSION,
+                        "features": list(FEATURES),
                         "device": device,
                         "limits": LIMITS,
                         "jobs": JOBS.count(),

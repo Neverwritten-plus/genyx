@@ -136,6 +136,13 @@ class TestJobHTTP(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read())
 
+    def test_health_advertises_the_job_feature(self):
+        # The Colab notebook reads this to tell a current server from a stale
+        # one; without it a re-run hits an old process and gets a bare 404.
+        with urllib.request.urlopen(self.base + "/health", timeout=5) as response:
+            health = json.loads(response.read())
+        self.assertIn("jobs", health.get("features", []))
+
     def test_submit_returns_a_job_id_immediately(self):
         started = time.time()
         code, body = self._post("/v1/jobs", {"prompt": "a red ball"})

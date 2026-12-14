@@ -173,6 +173,14 @@ def colab_status() -> dict:
         result["available"] = payload.get("status") == "ok"
         result["device"] = payload.get("device", "")
         result["version"] = payload.get("version", "")
+        features = payload.get("features") or []
+        result["features"] = features
+        result["job_api"] = "jobs" in features
+        if result["available"] and not result["job_api"]:
+            result["error"] = (
+                "The Colab worker is an older build without the job API. "
+                "Restart the notebook runtime and Run all, then reconnect."
+            )
         if result["available"]:
             result["hardware"] = f"Colab GPU · {payload.get('device', 'CUDA')}"
     except Exception as error:  # noqa: BLE001 - any failure is "unreachable"

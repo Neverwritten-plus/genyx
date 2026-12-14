@@ -567,6 +567,14 @@ The status route probes the worker's `/health` and reports it as a third
 backend next to the free Space and HONEY Core; it never invents a backend, so
 a URL that does not answer is reported as unreachable rather than used.
 
+`/health` advertises a `features` list, and the notebook and the studio both
+check it for `"jobs"`. Re-running a notebook cell restarts the server on the
+same port, so an old process can otherwise keep answering: it would look
+connected and then return a bare **404** on `POST /v1/jobs`. The start cell now
+kills any previous worker and tunnel first, and both the notebook and **Test
+connection** say "older build — restart the runtime" instead of failing with a
+404 when the feature is missing.
+
 The clip is generated on the Colab GPU with the **upstream open weights,
 unmodified**. It is not a HONEY-trained model, and the studio labels it that
 way. Respect Colab's own terms and quotas: the free tier is for interactive

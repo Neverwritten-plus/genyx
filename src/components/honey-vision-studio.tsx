@@ -181,9 +181,16 @@ export function HoneyVisionStudio() {
       const data = (await response.json()) as {
         reachable?: boolean;
         device?: string;
+        features?: string[];
         error?: string;
       };
-      if (data.reachable) {
+      if (data.reachable && data.features && !data.features.includes("jobs")) {
+        setColabProbe({
+          ok: false,
+          message:
+            "This worker is an older build without the job API. Restart the Colab runtime (Runtime → Restart session) and Run all, then reconnect.",
+        });
+      } else if (data.reachable) {
         setColabProbe({
           ok: true,
           message: `Connected — worker is serving ${data.device || "CUDA"}.`,
