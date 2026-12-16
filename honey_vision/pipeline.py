@@ -586,6 +586,18 @@ def _extract_frames(output) -> np.ndarray:
     if array.ndim == 5:  # (B, T, H, W, C)
         array = array[0]
     if array.dtype != np.uint8:
+        # diffusers hands back floats in 0..1. Casting those straight to
+        # uint8 turns every pixel into zero, which is a black clip that looks
+        # like a successful generation.
+        if array.size and np.issubdtype(array.dtype, np.floating):
+            if not bool(np.isfinite(array).all()):
+                raise RuntimeError(
+                    "the sampler produced non-finite pixels; the request is "
+                    "too large for this GPU. Ask for fewer frames or a "
+                    "smaller size."
+                )
+            if float(np.nanmax(array)) <= 1.0:
+                array = array * 255.0
         array = np.clip(array, 0, 255).astype(np.uint8)
     return array
 

@@ -332,6 +332,11 @@ def refine_clip(frames: np.ndarray, plan: RefinePlan) -> np.ndarray:
     source = np.asarray(frames)
     if source.ndim != 4:
         raise ValueError(f"expected (T, H, W, 3) frames, got {source.shape}")
+    # The grade below works in 0..255. Frames that arrive as floats in 0..1
+    # are scaled up first, otherwise every pixel is rounded down to black.
+    if source.size and np.issubdtype(source.dtype, np.floating):
+        if float(np.nanmax(source)) <= 1.0:
+            source = source * 255.0
     count = source.shape[0]
     if count == 0:
         return source.astype(np.uint8)
