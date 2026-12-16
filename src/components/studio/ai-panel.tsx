@@ -690,6 +690,14 @@ function WorkerTool({
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Wifi className="size-4" />}
         Check the worker
       </Button>
+      <a
+        href="https://www.kaggle.com/code/honeyvisionmodel/honey-vision-worker"
+        target="_blank"
+        rel="noreferrer"
+        className="block text-center text-[10px] text-white/40 underline decoration-white/20 underline-offset-2 transition hover:text-white/70"
+      >
+        Run the free Kaggle GPU notebook →
+      </a>
       {state && (
         <p
           className={cn(
