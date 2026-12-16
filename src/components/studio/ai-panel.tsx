@@ -857,14 +857,14 @@ export function AiPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-1 rounded-xl bg-white/[0.04] p-1">
+      <div className="flex flex-wrap gap-1 rounded-xl bg-white/[0.04] p-1">
         {MODES.map((option) => (
           <button
             key={option.key}
             type="button"
             onClick={() => setMode(option.key)}
             className={cn(
-              "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition",
+              "flex min-w-[74px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-[11px] font-medium transition",
               mode === option.key
                 ? "bg-white/15 text-white"
                 : "text-white/50 hover:text-white/80",
