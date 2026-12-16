@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   Captions,
+  Cpu,
   Dices,
   Loader2,
   Mic,
@@ -21,10 +22,11 @@ import { cn } from "@/lib/utils";
 import { assetFromBlob } from "./files";
 import { useStudio } from "./studio-context";
 
-type Mode = "video" | "captions" | "lipsync" | "worker";
+type Mode = "video" | "core" | "captions" | "lipsync" | "worker";
 
 const MODES: { key: Mode; label: string; icon: typeof Video }[] = [
   { key: "video", label: "Video", icon: Video },
+  { key: "core", label: "Core", icon: Cpu },
   { key: "captions", label: "Captions", icon: Captions },
   { key: "lipsync", label: "Lip sync", icon: Mic },
   { key: "worker", label: "Worker", icon: Wifi },
@@ -725,6 +727,127 @@ function WorkerTool({
 }
 
 /* ------------------------------------------------------------------ */
+/* HONEY Core                                                          */
+/* ------------------------------------------------------------------ */
+
+function CoreTool() {
+  const { addAsset, addAssetToTimeline } = useStudio();
+  const [prompt, setPrompt] = useState("");
+  const [steps, setSteps] = useState(50);
+  const [guidance, setGuidance] = useState(3);
+  const [seed, setSeed] = useState(0);
+  const [busy, setBusy] = useState(false);
+
+  const run = useCallback(async () => {
+    if (!prompt.trim()) {
+      toast.error("Write a prompt first.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch("/api/honey", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, steps, guidance, seed }),
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(payload?.error ?? `The sampler returned ${response.status}.`);
+      }
+      const blob = await response.blob();
+      const asset = await assetFromBlob(blob, "honey-core.mp4", "video");
+      addAsset(asset);
+      addAssetToTimeline(asset);
+      toast.success("HONEY Core clip generated and added to the timeline");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Generation failed.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, [addAsset, addAssetToTimeline, guidance, prompt, seed, steps]);
+
+  return (
+    <div className="space-y-4">
+      <Field
+        label="Prompt"
+        hint="A caption for the from-scratch model. It was trained on action classes, so name the action."
+      >
+        <textarea
+          value={prompt}
+          onChange={(event) => setPrompt(event.target.value)}
+          rows={3}
+          placeholder="Basketball dunk"
+          className={cn(inputClass, "resize-y leading-relaxed")}
+        />
+      </Field>
+
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Steps">
+          <div className="flex items-center gap-2">
+            <Slider
+              value={[steps]}
+              min={10}
+              max={200}
+              step={1}
+              onValueChange={([value]) => setSteps(value)}
+              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#22d3ee]"
+            />
+            <span className="w-6 shrink-0 text-right font-mono text-[11px] tabular-nums text-white/70">
+              {steps}
+            </span>
+          </div>
+        </Field>
+        <Field label="Guidance">
+          <div className="flex items-center gap-2">
+            <Slider
+              value={[guidance]}
+              min={1}
+              max={10}
+              step={0.5}
+              onValueChange={([value]) => setGuidance(value)}
+              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#22d3ee]"
+            />
+            <span className="w-6 shrink-0 text-right font-mono text-[11px] tabular-nums text-white/70">
+              {guidance.toFixed(1)}
+            </span>
+          </div>
+        </Field>
+      </div>
+
+      <Field label="Seed">
+        <input
+          value={seed}
+          onChange={(event) => setSeed(Number(event.target.value) || 0)}
+          className={inputClass}
+          inputMode="numeric"
+        />
+      </Field>
+
+      <Button
+        onClick={() => void run()}
+        disabled={busy || !prompt.trim()}
+        className="h-9 w-full bg-[#22d3ee] text-black hover:bg-[#67e8f9]"
+      >
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Cpu className="size-4" />}
+        {busy ? "Sampling on the CPU…" : "Generate with HONEY Core"}
+      </Button>
+
+      <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[10px] leading-relaxed text-white/45">
+        HONEY Core is the model built from scratch in this repository: a 3D
+        U-Net with a video VAE and classifier-free guidance, trained on ten
+        action classes. It is small, slow on a CPU and honest about what it
+        learned — a research preview, not a product model. The Video tab runs
+        the open-weight foundation instead.
+      </p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Panel                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -756,6 +879,7 @@ export function AiPanel() {
       {mode === "video" && (
         <VideoTool workerUrl={workerUrl} onWorkerUrl={setWorkerUrl} />
       )}
+      {mode === "core" && <CoreTool />}
       {mode === "captions" && <CaptionsTool />}
       {mode === "lipsync" && <LipSyncTool />}
       {mode === "worker" && (

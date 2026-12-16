@@ -138,6 +138,45 @@ def build_dataset(cfg, synthetic: bool):
     )
 
 
+def holdout_split(dataset, fraction: float, seed: int = 0):
+    """Split a clip dataset into a training half and a held-out half.
+
+    The split is made **by video**, not by clip. The clips of one video are
+    near-duplicates of each other, so a split that cuts between clips lets
+    the model meet a validation clip it has already memorised, and the
+    metrics then measure memorisation instead of generalisation.
+
+    The seed is fixed, so the same videos are held out on every run and two
+    runs can be compared against each other.
+    """
+
+    import copy
+    import random
+
+    videos = sorted({path for path, _ in dataset.samples})
+    if not videos or fraction <= 0:
+        return dataset, None
+
+    rng = random.Random(seed)
+    order = list(videos)
+    rng.shuffle(order)
+    cut = max(1, int(round(len(order) * fraction)))
+    held = set(order[:cut])
+
+    validation = copy.copy(dataset)
+    validation.samples = [
+        (path, caption) for path, caption in dataset.samples if path in held
+    ]
+    if not validation.samples:
+        return dataset, None
+
+    training = copy.copy(dataset)
+    training.samples = [
+        (path, caption) for path, caption in dataset.samples if path not in held
+    ]
+    return training, validation
+
+
 def build_models(cfg, device):
     vae = VideoVAE(
         in_channels=cfg.vae.in_channels,
@@ -285,6 +324,20 @@ def main() -> None:
     dataset = build_dataset(cfg, args.synthetic)
     captions = list(dict.fromkeys(str(c) for c in dataset.captions))
     print(f"[honey] {len(dataset)} clips, {len(captions)} unique captions")
+
+    # The metrics are measured on videos the model has never seen. A metric
+    # taken on the training videos says how well the corpus was memorised,
+    # which is a different question and an easier one.
+    validation = None
+    if not args.synthetic and cfg.data.val_fraction > 0:
+        dataset, validation = holdout_split(
+            dataset, cfg.data.val_fraction, seed=cfg.train.seed
+        )
+        print(
+            f"[honey] holding out {len(validation)} clips from "
+            f"{len({p for p, _ in validation.samples})} videos for validation"
+        )
+    eval_dataset = validation if validation is not None else dataset
 
     vae, unet = build_models(cfg, device)
     if args.vae and Path(args.vae).exists():
@@ -591,7 +644,15 @@ def main() -> None:
                 )
                 if preview is not None:
                     print(f"[honey] preview saved to {preview}", flush=True)
-                gap = measure_text_gap(unet, vae, text_encoder, diffusion, dataset, device)
+                gap = measure_text_gap(
+                    unet,
+                    vae,
+                    text_encoder,
+                    diffusion,
+                    eval_dataset,
+                    device,
+                    count=max(6, cfg.train.eval_count // 4),
+                )
                 if gap is not None:
                     print(
                         f"[honey] text gap at step {step}: "
@@ -600,7 +661,13 @@ def main() -> None:
                         flush=True,
                     )
                 retrieval = measure_retrieval(
-                    unet, vae, text_encoder, diffusion, dataset, device
+                    unet,
+                    vae,
+                    text_encoder,
+                    diffusion,
+                    eval_dataset,
+                    device,
+                    count=cfg.train.eval_count,
                 )
                 if retrieval is not None:
                     print(

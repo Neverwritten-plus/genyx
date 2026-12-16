@@ -84,6 +84,10 @@ class DataConfig:
     #: latents, instead of re-encoding every clip on every step. Roughly a
     #: third of a CPU step is spent in the encoder; the cache removes it.
     cache_latents: bool = True
+    #: The share of the corpus held out for validation. The split is made by
+    #: video, so the clips of one video never straddle it. Zero turns the
+    #: holdout off and measures the metrics on the training videos.
+    val_fraction: float = 0.05
 
 
 @dataclass
@@ -106,6 +110,11 @@ class TrainConfig:
     log_every: int = 25
     save_every: int = 500
     sample_every: int = 1000
+    #: How many held-out clips the retrieval metric uses. Ten clips give a
+    #: coarse answer (one clip is ten points of accuracy); thirty-two gives
+    #: a number worth watching, and the evaluation runs on videos the model
+    #: has never seen.
+    eval_count: int = 32
     num_workers: int = 2
     seed: int = 0
     device: str = "cpu"
