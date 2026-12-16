@@ -15,7 +15,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
-import { makeTextClip } from "@/lib/editor";
+import { generationSize, makeTextClip } from "@/lib/editor";
 import { cn } from "@/lib/utils";
 
 import { assetFromBlob } from "./files";
@@ -72,6 +72,11 @@ function VideoTool({
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState<string | null>(null);
 
+  // The project can be bigger than the model can sample, so the request is
+  // scaled down to a size the sampler can do and the clip is fitted back
+  // into the project when it lands on the timeline.
+  const size = generationSize(project.width, project.height);
+
   const run = useCallback(async () => {
     if (!prompt.trim()) {
       toast.error("Write a prompt first.");
@@ -88,8 +93,8 @@ function VideoTool({
         seed,
         useWorker,
         workerUrl,
-        width: project.width,
-        height: project.height,
+        width: size.width,
+        height: size.height,
         onStage: setStage,
       });
       const asset = await assetFromBlob(blob, "honey-ai.mp4", "video");
@@ -128,6 +133,11 @@ function VideoTool({
           className={cn(inputClass, "resize-y leading-relaxed")}
         />
       </Field>
+
+      <p className="-mt-2 text-[10px] leading-relaxed text-white/35">
+        Sampled at {size.width}×{size.height}, the size the model can do on a
+        free GPU, then fitted into the {project.width}×{project.height} project.
+      </p>
 
       <Field label="Negative prompt">
         <input

@@ -92,6 +92,28 @@ export const ASPECTS = {
 
 export type AspectKey = keyof typeof ASPECTS;
 
+/**
+ * The size a generated clip should be sampled at.
+ *
+ * The project can be 4K, but the model cannot: Wan 2.1 1.3B was trained at
+ * 480x832, and a free T4 runs out of memory well before it reaches a
+ * project-sized canvas. So the request keeps the project's shape and is
+ * scaled down to what the sampler can actually do — the studio then fits the
+ * returned clip into the project like any other import.
+ */
+export function generationSize(
+  width: number,
+  height: number,
+): { width: number; height: number } {
+  const pixels = Math.max(1, width * height);
+  const limit = 480 * 832;
+  const scale = pixels > limit ? Math.sqrt(limit / pixels) : 1;
+  const step = 16;
+  const snapped = (value: number) =>
+    Math.max(64, Math.round((value * scale) / step) * step);
+  return { width: snapped(width), height: snapped(height) };
+}
+
 export function uid(prefix = "id") {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
 }
