@@ -84,8 +84,63 @@ def save_adapter(model, output_dir: str | Path, step: int) -> Path:
     return directory
 
 
+def normalise_adapter_keys(state: dict) -> dict:
+    """Bring adapter keys into the shape the wrapped model expects.
+
+    PEFT names an adapter after the module it was attached to, so the same
+    adapter is spelled differently depending on whether the transformer was
+    wrapped on its own or as part of a pipeline. The weights are the same
+    either way, so the prefix is rewritten here rather than silently failing
+    to load.
+    """
+
+    if not state:
+        return state
+    for prefix in (
+        "base_model.model.transformer.",
+        "base_model.model.diffusion_model.",
+    ):
+        if all(key.startswith(prefix) for key in state):
+            return {
+                f"base_model.model.{key[len(prefix) :]}": value
+                for key, value in state.items()
+            }
+    if all(key.startswith("transformer.") for key in state):
+        # The spelling diffusers uses for a pipeline's transformer.
+        return {
+            f"base_model.model.{key[len('transformer.') :]}": value
+            for key, value in state.items()
+        }
+    if not any(key.startswith("base_model.model.") for key in state):
+        return {f"base_model.model.{key}": value for key, value in state.items()}
+    return state
+
+
+def _model_lora_scale(model) -> float:
+    """The factor a PEFT-wrapped model applies to an adapter's matrices."""
+
+    configs = getattr(model, "peft_config", None)
+    if not configs:
+        return 1.0
+    config = next(iter(configs.values()))
+    rank = getattr(config, "r", 0) or 0
+    alpha = getattr(config, "lora_alpha", None)
+    if not rank or alpha is None:
+        return 1.0
+    return float(alpha) / float(rank)
+
+
 def load_adapter_weights(model, path: str | Path) -> None:
-    """Load adapter weights into a PEFT-wrapped model."""
+    """Load adapter weights into a PEFT-wrapped model.
+
+    The load is checked: an adapter whose keys do not match the model would
+    otherwise be accepted silently, and the studio would serve the base model
+    while claiming to serve the adapter.
+
+    The model's own scaling is undone first. The adapters the studio serves
+    carry their scale inside the matrices, so the model has to apply exactly
+    the scale it was built with -- one -- or the update is applied twice.
+    """
 
     import torch
     from safetensors.torch import load_file
@@ -96,9 +151,32 @@ def load_adapter_weights(model, path: str | Path) -> None:
         state = load_file(str(weights_file))
     else:
         state = torch.load(directory / "adapter_model.bin", map_location="cpu")
+    state = normalise_adapter_keys(state)
+
+    scale = _model_lora_scale(model)
+    if abs(scale - 1.0) > 1e-9:
+        factor = 1.0 / scale
+        state = {
+            key: (value * factor if key.endswith("lora_A.weight") else value)
+            for key, value in state.items()
+        }
+        print(
+            f"[honey-vision] the model scales adapters by {scale:.3f}; the "
+            "adapter's own scale was kept"
+        )
+
     missing = model.load_state_dict(state, strict=False)
     if missing.unexpected_keys:
         print(f"[honey-vision] unexpected adapter keys: {missing.unexpected_keys[:5]}")
+
+    own = model.state_dict()
+    matched = sum(1 for key in state if key in own)
+    if matched == 0:
+        raise RuntimeError(
+            f"the adapter at {directory} does not match this model: none of its "
+            f"{len(state)} keys are part of the model. First key: {next(iter(state))}"
+        )
+    print(f"[honey-vision] loaded {matched} adapter tensors from {directory}")
 
 
 def merge_adapter(pipe, adapter_path: str | Path):

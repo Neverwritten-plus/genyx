@@ -304,7 +304,12 @@ def run(
         )
 
 
-def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> None:
+def serve(
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    device: str = "cuda",
+    adapter: str | None = None,
+) -> None:
     """A small reference server exposing the contract over HTTP.
 
     It exists so the contract can be exercised end to end before any
@@ -449,6 +454,9 @@ def serve(host: str = "127.0.0.1", port: int = 8765, device: str = "cuda") -> No
                 return
 
             request = VideoRequest(**payload)
+            # A server-wide adapter is the default; a request may override it.
+            if adapter and not request.adapter:
+                request.adapter = adapter
 
             # Submit-and-poll: the only shape that survives a tunnel.
             if path.endswith("/jobs"):
@@ -530,7 +538,7 @@ def main() -> None:
         print(response.to_json())
         raise SystemExit(0 if response.status == "completed" else 1)
 
-    serve(args.host, args.port, args.device)
+    serve(args.host, args.port, args.device, adapter=args.adapter)
 
 
 if __name__ == "__main__":
