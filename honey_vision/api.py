@@ -183,6 +183,22 @@ def new_request_id() -> str:
     return uuid.uuid4().hex[:16]
 
 
+def _frames_are_finite(frames) -> bool:
+    """True when every pixel is a real number.
+
+    A sampler that overflows in fp16 fills the frames with NaNs, and NaNs
+    become a black clip instead of an error. The contract reports failures,
+    so they are caught before the clip is written.
+    """
+
+    import numpy as np
+
+    array = np.asarray(frames)
+    if array.size == 0:
+        return True
+    return bool(np.isfinite(array).all())
+
+
 def run(
     request: VideoRequest,
     device: str = "cuda",
@@ -214,6 +230,7 @@ def run(
     from .pipeline import (
         build_pipeline,
         generate_with_recovery,
+        get_pipeline,
         load_lora_adapter,
         save_result,
     )
@@ -248,20 +265,29 @@ def run(
         )
         negative_prompt = default_negative_prompt(request.negative_prompt)
 
-        pipe = build_pipeline(config, device=device)
-        if request.adapter:
-            load_lora_adapter(pipe, request.adapter)
+        pipe = get_pipeline(config, device=device, adapter=request.adapter)
 
         frames, report = generate_with_recovery(
             pipe,
             config,
             effective_prompt,
-            build_pipe=lambda cfg: build_pipeline(cfg, device=device),
+            build_pipe=lambda cfg: get_pipeline(
+                cfg, device=device, adapter=request.adapter
+            ),
             negative_prompt=negative_prompt,
             image=image,
             seed=request.seed,
             device=device,
         )
+
+        # A sampler that overflowed produces NaNs, which become a black clip
+        # rather than an error. That is worse than a failure, so it is caught
+        # here and reported as one.
+        if not _frames_are_finite(frames):
+            raise RuntimeError(
+                "the sampler produced non-finite pixels; the request is too "
+                "large for this GPU. Ask for fewer frames or a smaller size."
+            )
 
         if not quality.plan.is_identity():
             frames = refine_clip(frames, quality.plan)
@@ -282,6 +308,12 @@ def run(
             scorer = ClipScorer(device=device)
             measurements["clip_score"] = clip_score(scorer, frames, request.prompt)
 
+        model = config.repo_id
+        if request.adapter:
+            # The clip comes from the base weights *plus* the trained adapter,
+            # and the client is told which.
+            model = f"{config.repo_id} + HONEY Vision adapter"
+
         return VideoResponse(
             request_id=request_id,
             status="completed",
@@ -291,7 +323,7 @@ def run(
             prompt=request.prompt,
             effective_prompt=effective_prompt,
             quality=quality.name,
-            model=config.repo_id,
+            model=model,
             adapter=request.adapter or "",
             measurements=measurements,
         )
@@ -379,6 +411,7 @@ def serve(
                         "version": API_VERSION,
                         "features": list(FEATURES),
                         "device": device,
+                        "adapter": bool(adapter),
                         "limits": LIMITS,
                         "jobs": JOBS.count(),
                     },

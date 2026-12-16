@@ -11,6 +11,7 @@ The diffusers import is deliberately lazy: the package must stay importable
 from __future__ import annotations
 
 import time
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -275,6 +276,49 @@ def load_lora_adapter(pipe, adapter_path: str | Path):
     raise RuntimeError(
         f"{type(pipe).__name__} does not support LoRA loading in this diffusers version"
     )
+
+
+#: Pipelines are kept between requests. The weights are tens of gigabytes and
+#: reading them back from the disk cache for every clip costs minutes of the
+#: user's free GPU time, so one pipeline is kept per configuration.
+_PIPELINES: dict = {}
+_PIPELINE_LOCK = threading.Lock()
+
+
+def get_pipeline(
+    config: VisionConfig,
+    device: str = "cuda",
+    adapter: str | Path | None = None,
+):
+    """Return a pipeline for this configuration, building it only once.
+
+    The pipeline is cached per (weights, precision, offload strategy,
+    quantisation, adapter). Two requests with the same configuration share
+    one set of weights on the GPU.
+    """
+
+    key = (
+        config.repo_id,
+        config.task,
+        config.dtype,
+        config.offload,
+        config.quantization,
+        device,
+        str(adapter or ""),
+    )
+
+    with _PIPELINE_LOCK:
+        cached = _PIPELINES.get(key)
+    if cached is not None:
+        return cached
+
+    pipe = build_pipeline(config, device=device)
+    if adapter:
+        load_lora_adapter(pipe, adapter)
+
+    with _PIPELINE_LOCK:
+        _PIPELINES.setdefault(key, pipe)
+        return _PIPELINES[key]
 
 
 def generate(

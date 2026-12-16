@@ -139,11 +139,13 @@ export async function createMusic({
   durationSec,
   scenes,
   sceneDurationSec,
+  leadSeconds = LEAD_SECONDS,
 }: {
   mood: Mood;
   durationSec: number;
   scenes: number;
   sceneDurationSec: number;
+  leadSeconds?: number;
 }): Promise<MusicTrack> {
   const ctx = new AudioContext();
   await ctx.resume();
@@ -158,7 +160,7 @@ export async function createMusic({
   master.connect(compressor);
 
   const wallNow = performance.now();
-  const startAt = ctx.currentTime + LEAD_SECONDS;
+  const startAt = ctx.currentTime + leadSeconds;
   const chords = CHORDS[mood];
 
   if (mood === "ambient") {
@@ -292,7 +294,7 @@ export async function createMusic({
 
   return {
     track: destination.stream.getAudioTracks()[0],
-    startWallMs: wallNow + LEAD_SECONDS * 1000,
+    startWallMs: wallNow + leadSeconds * 1000,
     stop: () => {
       try {
         void ctx.close();

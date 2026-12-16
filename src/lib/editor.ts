@@ -9,6 +9,31 @@ export type ClipFilter = {
   blur: number;
 };
 
+export type ClipAnimation =
+  | "none"
+  | "fade"
+  | "fade-in"
+  | "fade-out"
+  | "zoom-in"
+  | "zoom-out"
+  | "slide-up"
+  | "slide-down";
+
+export const ANIMATIONS: {
+  value: ClipAnimation;
+  label: string;
+  hint: string;
+}[] = [
+  { value: "none", label: "None", hint: "No animation" },
+  { value: "fade", label: "Fade", hint: "Fade in and out" },
+  { value: "fade-in", label: "Fade in", hint: "Appear gently" },
+  { value: "fade-out", label: "Fade out", hint: "Disappear gently" },
+  { value: "zoom-in", label: "Zoom in", hint: "Push in over the clip" },
+  { value: "zoom-out", label: "Zoom out", hint: "Pull back over the clip" },
+  { value: "slide-up", label: "Slide up", hint: "Rise into place" },
+  { value: "slide-down", label: "Slide down", hint: "Drop into place" },
+];
+
 export type MediaAsset = {
   id: string;
   name: string;
@@ -42,6 +67,7 @@ export type Clip = {
   fontSize: number;
   color: string;
   bold: boolean;
+  animation: ClipAnimation;
 };
 
 export type Project = {
@@ -52,7 +78,10 @@ export type Project = {
   clips: Clip[];
 };
 
-export type MediaElements = Map<string, HTMLVideoElement | HTMLImageElement>;
+export type MediaElements = Map<
+  string,
+  HTMLVideoElement | HTMLAudioElement | HTMLImageElement
+>;
 
 export const ASPECTS = {
   "16:9": { width: 1280, height: 720, label: "Landscape · 16:9" },
@@ -114,6 +143,7 @@ export function makeAssetClip(asset: MediaAsset, start: number): Clip {
     fontSize: 0.08,
     color: "#ffffff",
     bold: true,
+    animation: "none",
   };
 }
 
@@ -139,6 +169,7 @@ export function makeTextClip(start: number, text = "Your title"): Clip {
     fontSize: 0.09,
     color: "#ffffff",
     bold: true,
+    animation: "none",
   };
 }
 
@@ -166,6 +197,88 @@ export function filterString(filter: ClipFilter) {
   if (filter.blur > 0) parts.push(`blur(${filter.blur}px)`);
   return parts.join(" ");
 }
+
+export type AnimationState = {
+  alpha: number;
+  scale: number;
+  /** Offsets are fractions of the canvas width/height. */
+  offsetX: number;
+  offsetY: number;
+};
+
+function smoothStep(value: number) {
+  return value * value * (3 - 2 * value);
+}
+
+/** Resolves the entrance/exit motion of a clip at the given playhead time. */
+export function animationState(clip: Clip, t: number): AnimationState {
+  const state: AnimationState = { alpha: 1, scale: 1, offsetX: 0, offsetY: 0 };
+  const animation = clip.animation;
+  if (!animation || animation === "none") return state;
+
+  const duration = Math.max(0.001, clip.duration);
+  const elapsed = t - clip.start;
+  const progress = clamp(elapsed / duration, 0, 1);
+  const ramp = Math.min(0.4, duration * 0.4);
+  const inPhase = ramp > 0 ? smoothStep(clamp(elapsed / ramp, 0, 1)) : 1;
+  const outPhase = ramp > 0 ? smoothStep(clamp((duration - elapsed) / ramp, 0, 1)) : 1;
+
+  switch (animation) {
+    case "fade":
+      state.alpha = Math.min(inPhase, outPhase);
+      break;
+    case "fade-in":
+      state.alpha = inPhase;
+      break;
+    case "fade-out":
+      state.alpha = outPhase;
+      break;
+    case "zoom-in":
+      state.scale = 1 + 0.14 * progress;
+      break;
+    case "zoom-out":
+      state.scale = 1.14 - 0.14 * progress;
+      break;
+    case "slide-up":
+      state.alpha = inPhase;
+      state.offsetY = (1 - inPhase) * 0.12;
+      break;
+    case "slide-down":
+      state.alpha = inPhase;
+      state.offsetY = -(1 - inPhase) * 0.12;
+      break;
+  }
+  return state;
+}
+
+/**
+ * Crop fractions that let a source fill the frame without letterboxing.
+ * Used by "smart reframe" and by the fill button in the inspector.
+ */
+export function fillCrop(
+  sourceWidth: number,
+  sourceHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+): Crop {
+  if (!sourceWidth || !sourceHeight || !targetWidth || !targetHeight) {
+    return defaultCrop();
+  }
+  const sourceRatio = sourceWidth / sourceHeight;
+  const targetRatio = targetWidth / targetHeight;
+
+  if (sourceRatio > targetRatio) {
+    // Source is wider: crop the sides.
+    const keep = targetRatio / sourceRatio;
+    const cut = (1 - keep) / 2;
+    return { top: 0, right: cut, bottom: 0, left: cut };
+  }
+  // Source is taller: crop the top and bottom.
+  const keep = sourceRatio / targetRatio;
+  const cut = (1 - keep) / 2;
+  return { top: cut, right: 0, bottom: cut, left: 0 };
+}
+
 
 function wrapText(
   ctx: CanvasRenderingContext2D,
@@ -196,13 +309,18 @@ function drawText(
   clip: Clip,
   width: number,
   height: number,
+  t: number,
 ) {
   const text = clip.text.trim();
   if (!text) return;
+  const anim = animationState(clip, t);
   const size = Math.max(10, clip.fontSize * height);
   ctx.save();
-  ctx.globalAlpha = clip.opacity;
-  ctx.translate(width / 2 + clip.x * width, height / 2 + clip.y * height);
+  ctx.globalAlpha = clip.opacity * anim.alpha;
+  ctx.translate(
+    width / 2 + (clip.x + anim.offsetX) * width,
+    height / 2 + (clip.y + anim.offsetY) * height,
+  );
   ctx.rotate((clip.rotation * Math.PI) / 180);
   ctx.font = `${clip.bold ? 800 : 500} ${size}px Geist, system-ui, sans-serif`;
   ctx.textAlign = "center";
@@ -219,19 +337,29 @@ function drawText(
   ctx.restore();
 }
 
+function mediaSize(source: HTMLVideoElement | HTMLAudioElement | HTMLImageElement) {
+  if (source instanceof HTMLVideoElement) {
+    return { width: source.videoWidth, height: source.videoHeight };
+  }
+  if (source instanceof HTMLImageElement) {
+    return { width: source.naturalWidth, height: source.naturalHeight };
+  }
+  return { width: 0, height: 0 };
+}
+
 function drawMedia(
   ctx: CanvasRenderingContext2D,
   clip: Clip,
-  source: HTMLVideoElement | HTMLImageElement,
+  source: HTMLVideoElement | HTMLAudioElement | HTMLImageElement,
   width: number,
   height: number,
+  t: number,
 ) {
-  const sw =
-    source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
-  const sh =
-    source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
+  const { width: sw, height: sh } = mediaSize(source);
   if (!sw || !sh) return;
+  if (source instanceof HTMLAudioElement) return;
 
+  const anim = animationState(clip, t);
   const sx = clip.crop.left * sw;
   const sy = clip.crop.top * sh;
   const cropW = Math.max(1, sw * (1 - clip.crop.left - clip.crop.right));
@@ -239,14 +367,17 @@ function drawMedia(
 
   const cover = Math.max(width / cropW, height / cropH);
   const contain = Math.min(width / cropW, height / cropH);
-  const base = (clip.fit === "cover" ? cover : contain) * clip.scale;
+  const base = (clip.fit === "cover" ? cover : contain) * clip.scale * anim.scale;
   const dw = cropW * base;
   const dh = cropH * base;
 
   ctx.save();
-  ctx.globalAlpha = clip.opacity;
+  ctx.globalAlpha = clip.opacity * anim.alpha;
   ctx.filter = filterString(clip.filter);
-  ctx.translate(width / 2 + clip.x * width, height / 2 + clip.y * height);
+  ctx.translate(
+    width / 2 + (clip.x + anim.offsetX) * width,
+    height / 2 + (clip.y + anim.offsetY) * height,
+  );
   ctx.rotate((clip.rotation * Math.PI) / 180);
   try {
     ctx.drawImage(source, sx, sy, cropW, cropH, -dw / 2, -dh / 2, dw, dh);
@@ -270,18 +401,22 @@ export function drawFrame(
 
   const visible = activeClips(project.clips, t)
     .filter((clip) => clip.kind !== "audio")
-    .sort((a, b) => a.start - b.start);
+    .sort((a, b) => {
+      if (a.kind === "text" && b.kind !== "text") return 1;
+      if (b.kind === "text" && a.kind !== "text") return -1;
+      return a.start - b.start;
+    });
 
   for (const clip of visible) {
     if (clip.kind === "text") {
-      drawText(ctx, clip, project.width, project.height);
+      drawText(ctx, clip, project.width, project.height, t);
       continue;
     }
     if (!clip.assetId) continue;
     const asset = assets.get(clip.assetId);
     const source = media.get(clip.assetId);
     if (!asset || !source) continue;
-    drawMedia(ctx, clip, source, project.width, project.height);
+    drawMedia(ctx, clip, source, project.width, project.height, t);
   }
 }
 
