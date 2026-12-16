@@ -588,11 +588,45 @@ kills any previous worker and tunnel first, and both the notebook and **Test
 connection** say "older build — restart the runtime" instead of failing with a
 404 when the feature is missing.
 
-The clip is generated on the Colab GPU with the **upstream open weights,
-unmodified**. It is not a HONEY-trained model, and the studio labels it that
-way. Respect Colab's own terms and quotas: the free tier is for interactive
-use, and a session that ends takes the tunnel URL with it — run the notebook
-again and paste the new one.
+The clip is generated on the Colab GPU from the **upstream open weights**.
+When the trained adapter is on disk — on Kaggle it arrives as an attached
+dataset, on Colab as a folder in `/content` — the worker serves the model
+**with the adapter attached**, and the studio says so: the clip's model label
+reads `Wan-AI/Wan2.1-T2V-1.3B-Diffusers + HONEY Vision adapter` instead of
+the bare model name. A worker without the adapter serves the base model and
+says that too, so the two are never confused.
+
+Respect Colab's own terms and quotas: the free tier is for interactive use,
+and a session that ends takes the tunnel URL with it — run the notebook again
+and paste the new one.
+
+### What has been checked on a real T4
+
+* **The adapter handover is exact.** The LoRA is trained by `musubi-tuner`
+  and served through diffusers, and that handover is where things break
+  silently. The conversion in [`wan_lora.py`](wan_lora.py) was compared
+  against diffusers' own `_convert_musubi_wan_lora_to_diffusers` on a T4: all
+  600 tensors are bit-identical, all 300 target modules map onto real
+  modules of the transformer, and generating the same clip both ways produces
+  **identical frames** (maximum difference 0.0).
+* **The base model and the adapter both make a real picture.** At 480x320 and
+  33 frames on a T4 the base model produces a coherent scene that matches the
+  prompt, and the adapter produces a coherent, visibly different one.
+* **The server writes the picture it sampled.** The frames come back from
+  diffusers as floats in 0..1; casting them straight to `uint8` produced a
+  black clip with the right length and no error, which is the worst kind of
+  failure. The conversion now scales them, a sampler that overflowed into
+  NaNs is an error instead of a black video, and
+  [`tests/test_api_clip.py`](tests/test_api_clip.py) reads the written file
+  back to check it.
+* **The weights are loaded once.** The pipeline is built per configuration
+  and reused, so the second clip on a worker does not pay for reading tens of
+  gigabytes of weights off the disk again.
+* **A T4 has a ceiling.** Wan 1.3B samples comfortably at 832x480 for 49
+  frames; the peak is about 13.5 GB of the 14.5 GB the card has. A larger
+  request is not refused, it is recovered from: fewer frames, then a smaller
+  frame, then less precision. The studio asks for the project's own shape at
+  the model's own size and fits the clip into the project afterwards.
 
 ## Video Studio
 
