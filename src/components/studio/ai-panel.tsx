@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Captions,
   Cpu,
@@ -191,7 +191,7 @@ function VideoTool({
             className={inputClass}
             inputMode="numeric"
           />
-          <Button
+      <Button
             variant="outline"
             size="icon"
             onClick={() => setSeed(Math.floor(Math.random() * 999999))}
@@ -737,6 +737,47 @@ function CoreTool() {
   const [guidance, setGuidance] = useState(3);
   const [seed, setSeed] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [core, setCore] = useState<
+    | { state: "loading" }
+    | { state: "ready"; diffusion: boolean; steps: number | null }
+    | { state: "error"; message: string }
+  >({ state: "loading" });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/honey/status")
+      .then((response) => response.json())
+      .then(
+        (data: {
+          diffusionCheckpoint?: boolean;
+          error?: string;
+          training?: { diffusion?: { step?: number } };
+        }) => {
+          if (cancelled) return;
+          if (data.error) {
+            setCore({ state: "error", message: data.error });
+            return;
+          }
+          const step = data.training?.diffusion?.step;
+          setCore({
+            state: "ready",
+            diffusion: Boolean(data.diffusionCheckpoint),
+            steps: typeof step === "number" ? step : null,
+          });
+        },
+      )
+      .catch(() => {
+        if (!cancelled) {
+          setCore({
+            state: "error",
+            message: "The checkpoint check could not reach the local model.",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const run = useCallback(async () => {
     if (!prompt.trim()) {
@@ -827,6 +868,32 @@ function CoreTool() {
         />
       </Field>
 
+      <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[10px] text-white/50">
+        {core.state === "loading" ? (
+          <>
+            <Loader2 className="size-3 animate-spin" />
+            Checking the local checkpoints…
+          </>
+        ) : core.state === "error" ? (
+          <>
+            <Dices className="size-3 shrink-0 text-amber-300" />
+            <span className="text-amber-200/80">{core.message}</span>
+          </>
+        ) : core.diffusion ? (
+          <>
+            <span className="size-1.5 shrink-0 rounded-full bg-emerald-400" />
+            Diffusion checkpoint found locally
+            {core.steps ? ` — ${core.steps.toLocaleString()} steps` : ""}.
+          </>
+        ) : (
+          <>
+            <span className="size-1.5 shrink-0 rounded-full bg-amber-300" />
+            No diffusion checkpoint yet. Train it on Kaggle, then copy it into
+            honey/checkpoints.
+          </>
+        )}
+      </div>
+
       <Button
         onClick={() => void run()}
         disabled={busy || !prompt.trim()}
@@ -838,10 +905,12 @@ function CoreTool() {
 
       <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[10px] leading-relaxed text-white/45">
         HONEY Core is the model built from scratch in this repository: a 3D
-        U-Net with a video VAE and classifier-free guidance, trained on ten
-        action classes. It is small, slow on a CPU and honest about what it
-        learned — a research preview, not a product model. The Video tab runs
-        the open-weight foundation instead.
+        U-Net with a video VAE and classifier-free guidance. The current run
+        trains on every UCF-101 action class with 5% of the clips held out, so
+        the scores it reports describe videos it has never seen. It is small,
+        slow on a CPU and honest about what it learned — a research preview,
+        not a product model. The Video tab runs the open-weight foundation
+        instead.
       </p>
     </div>
   );
