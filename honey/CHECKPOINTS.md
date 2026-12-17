@@ -45,6 +45,29 @@ There is also a disk guard. Before writing, the trainer checks the free space
 and refuses to write rather than filling the disk, and it says how much room
 is left.
 
+## What the numbers mean
+
+Two numbers are printed while the diffusion model trains, and they answer
+different questions.
+
+- **text gap** — the loss difference between the caption a clip was given and
+  a caption that describes a different action. It grows while the text tower
+  learns to tell the classes apart.
+- **retrieval top-1** — how often the model picks the right caption out of a
+  set of held-out candidates. The chance level is printed next to it.
+
+Both are measured on a **held-out** set: `honey.config` sets
+`data.val_fraction` (5% of the videos) and `train.eval_count` (32 clips).
+The split is made by video rather than by clip, because the clips of one
+video are near-duplicates — a split that cuts between them lets the model meet
+a validation clip it has already memorised, and the score then measures
+memorisation instead of generalisation. The seed is fixed, so every run holds
+out the same videos and two runs can be compared.
+
+An earlier run reported 3 of 10 correct on videos it had trained on. That
+number was memorisation, not skill; the held-out number is the one that
+counts, and it is lower.
+
 ## Keeping the machine healthy
 
 A CPU training run on a two-core box competes with the development server
