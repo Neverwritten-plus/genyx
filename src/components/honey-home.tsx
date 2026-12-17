@@ -30,8 +30,6 @@ const NAV = [
   { label: "Products", href: "#studio" },
   { label: "Features", href: "#features" },
   { label: "AI models", href: "#models" },
-  { label: "Integrations", href: "#features" },
-  { label: "Solutions", href: "#features" },
   { label: "Pricing", href: "#pricing" },
 ];
 
@@ -64,7 +62,7 @@ const FEATURES = [
   {
     icon: Bot,
     title: "AI",
-    body: "Generate a clip from a prompt, turn a script into captions, and sync lips to a voice track.",
+    body: "Generate a clip from a prompt, write the script into captions, sync lips to a voice track, or sample HONEY Core locally.",
   },
 ];
 
@@ -75,15 +73,15 @@ const MODELS = [
     label: "HONEY Vision",
     blurb: "Open-weight foundation",
     title: "Create a clip from a prompt",
-    body: "Describe a shot, or start from a single image. HONEY Vision runs an open-weight video foundation and returns a clip in a few minutes.",
+    body: "Describe a shot, or start from a single image. HONEY Vision runs an open-weight video foundation (Wan 2.1, 1.3B) on a GPU worker you start yourself, and returns a clip in a few minutes.",
   },
   {
     key: "honey" as const,
     icon: Cpu,
-    label: "HONEY model",
+    label: "HONEY Core",
     blurb: "Our own model, on CPU",
-    title: "HONEY, from scratch",
-    body: "Every frame synthesised by our own model. Smaller and slower than the foundation, and fully local.",
+    title: "HONEY Core, from scratch",
+    body: "A video VAE and a 3D U-Net we trained ourselves on UCF-101 actions, evaluated on clips the model never saw. Smaller and slower than the foundation, and fully local.",
   },
 ];
 
@@ -247,7 +245,8 @@ function Landing({
                 </Button>
               </div>
               <p className="mt-3 text-xs text-[oklch(0.55_0.03_70)]">
-                No credit card required · Nothing leaves your machine
+                No credit card required · The editor runs in your browser, the
+                model runs on your own GPU
               </p>
             </div>
 
@@ -272,7 +271,7 @@ function Landing({
             </p>
           </div>
 
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" id="features">
             {FEATURES.map((feature) => (
               <article
                 key={feature.title}
