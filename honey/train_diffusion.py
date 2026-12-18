@@ -47,6 +47,26 @@ from .train_utils import (
     write_jsonl,
 )
 from .training_reliability import CheckpointStore, LossGuard, rng_state
+from .training_monitor import BestCheckpoint, EarlyStopper
+from .eval_session import evaluate, score_of
+from .metrics import ClipAligner
+
+
+def _read_monitor_state(path: Path) -> dict | None:
+    """The early-stopping counters from a previous run, if there are any."""
+
+    import json
+
+    path = Path(path)
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text("utf8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    return data.get("stopper")
 
 
 def write_preview(unet, vae, diffusion, text_encoder, device, ckpt_dir, step, cfg):
@@ -318,6 +338,30 @@ def main() -> None:
         default=None,
         help="encode the corpus once and train on cached latents (default: on)",
     )
+    parser.add_argument(
+        "--eval-every",
+        type=int,
+        default=None,
+        help="run the held-out evaluation every N steps",
+    )
+    parser.add_argument(
+        "--best-metric",
+        default=None,
+        help="the held-out measurement the best checkpoint is chosen by",
+    )
+    parser.add_argument(
+        "--early-stop-patience",
+        type=int,
+        default=None,
+        help="stop after this many evaluations without an improvement",
+    )
+    parser.add_argument(
+        "--no-auto-resume",
+        dest="auto_resume",
+        action="store_false",
+        default=None,
+        help="do not resume from the newest checkpoint in the output directory",
+    )
     args = parser.parse_args()
 
     cfg = get_config(args.preset)
@@ -353,6 +397,14 @@ def main() -> None:
         cfg.train.caption_binding_every = args.caption_binding_every
     if args.cache_latents is not None:
         cfg.data.cache_latents = args.cache_latents
+    if args.eval_every is not None:
+        cfg.train.eval_every = args.eval_every
+    if args.best_metric is not None:
+        cfg.train.best_metric = args.best_metric
+    if args.early_stop_patience is not None:
+        cfg.train.early_stop_patience = args.early_stop_patience
+    if args.auto_resume is not None:
+        cfg.train.auto_resume = args.auto_resume
 
     seed_everything(cfg.train.seed)
     device = pick_device(args.device if args.device != "auto" else cfg.train.device)
@@ -489,12 +541,38 @@ def main() -> None:
     log_path = ckpt_dir / "diffusion_train.jsonl"
     store = CheckpointStore(ckpt_dir, prefix="diffusion")
     loss_guard = LossGuard()
+
+    # The best checkpoint and the early-stopping counters survive a restart:
+    # an interrupted session that starts over would otherwise forget which
+    # checkpoint was the good one.
+    stopper_state_path = ckpt_dir / "early_stop_state.json"
+    best_state_path = ckpt_dir / "best_state.json"
+    stopper = EarlyStopper(
+        patience=cfg.train.early_stop_patience,
+        min_delta=cfg.train.early_stop_min_delta,
+        mode="max",
+    )
+    best = BestCheckpoint(path=ckpt_dir / "diffusion_best.pt", mode="max")
+    best.restore_state(best_state_path)
+    stopper.restore(_read_monitor_state(stopper_state_path))
+    if best.score is not None:
+        print(
+            f"[honey] continuing from a previous run: best "
+            f"{cfg.train.best_metric}={best.score:.4f} at step {best.step}"
+        )
+
     start_step = 0
-    if args.resume and Path(args.resume).exists():
+    resume_path = Path(args.resume) if args.resume else None
+    if resume_path is None and cfg.train.auto_resume and store.latest_path.exists():
+        # An interrupted session leaves a checkpoint behind. Picking it up
+        # is what makes a long run survive a restart.
+        resume_path = store.latest_path
+        print(f"[honey] auto-resuming from {resume_path}")
+    if resume_path is not None and resume_path.exists():
         # The store verifies the digest before it loads, so a checkpoint that
         # was truncated on the way to disk is refused rather than resumed.
         start_step, restored = store.load(
-            unet, Path(args.resume), ema=ema, optimizer=optimizer, map_location=device
+            unet, resume_path, ema=ema, optimizer=optimizer, map_location=device
         )
         print(f"[honey] resumed from step {start_step}")
         if restored:
@@ -503,6 +581,9 @@ def main() -> None:
     step = start_step
     timer = Timer()
     running: dict[str, float] = {}
+    # The CLIP aligner is created once and reused: it loads a model, and
+    # the evaluation runs many times per training run.
+    aligner = ClipAligner()
     binding_sum = 0.0
     binding_count = 0
     binding_acc_sum = 0.0
@@ -664,13 +745,16 @@ def main() -> None:
                 write_jsonl(log_path, {"step": step, **avg, "lr": lr, "elapsed": elapsed})
 
             if step % cfg.train.save_every == 0:
+                # No score is passed here on purpose: the store's own "best"
+                # slot is driven by whatever number it is given, and the
+                # checkpoint that matters is the one with the best
+                # *held-out* score, which the evaluation chooses.
                 store.save(
                     unet,
                     step=step,
                     ema=ema,
                     optimizer=optimizer,
                     config=cfg.to_dict(),
-                    score=-running.get("mse", 0.0) if running else None,
                     rng=rng_state(),
                 )
                 print(f"[honey] saved checkpoint at step {step}", flush=True)
@@ -681,53 +765,66 @@ def main() -> None:
                 )
                 if preview is not None:
                     print(f"[honey] preview saved to {preview}", flush=True)
-                gap = measure_text_gap(
+
+            # The held-out evaluation. It runs on its own interval because
+            # it samples video, which costs more than a training step.
+            if cfg.train.eval_every and step % cfg.train.eval_every == 0:
+                results = evaluate(
                     unet,
                     vae,
-                    text_encoder,
                     diffusion,
-                    eval_dataset,
+                    text_encoder,
                     device,
-                    count=max(6, cfg.train.eval_count // 4),
+                    cfg,
+                    eval_dataset=eval_dataset,
+                    aligner=aligner,
                 )
-                if gap is not None:
-                    print(
-                        f"[honey] text gap at step {step}: "
-                        f"correct={gap['correct']:.6f} mismatched={gap['mismatched']:.6f} "
-                        f"gap={gap['gap']:+.6f} +/- {gap['gap_stderr']:.6f}",
-                        flush=True,
-                    )
-                retrieval = measure_retrieval(
+                score = score_of(results, cfg.train.best_metric)
+                write_jsonl(log_path, {"step": step, **results, "best_metric": cfg.train.best_metric})
+
+                printable = {
+                    key: value
+                    for key, value in results.items()
+                    if isinstance(value, (int, float))
+                }
+                print(
+                    f"[honey] eval at step {step}: "
+                    + " ".join(f"{k}={v:.4f}" for k, v in printable.items()),
+                    flush=True,
+                )
+
+                # The checkpoint is written before the score is judged, so
+                # the copy that wins is the one that was measured.
+                checkpoint = store.save(
                     unet,
-                    vae,
-                    text_encoder,
-                    diffusion,
-                    eval_dataset,
-                    device,
-                    count=cfg.train.eval_count,
+                    step=step,
+                    ema=ema,
+                    optimizer=optimizer,
+                    config=cfg.to_dict(),
+                    rng=rng_state(),
                 )
-                if retrieval is not None:
-                    print(
-                        f"[honey] retrieval at step {step}: "
-                        f"top1={retrieval['top1']}/{retrieval['clips']} "
-                        f"(chance {retrieval['chance']:.2f}) "
-                        f"mean_rank={retrieval['mean_rank']:.2f}",
-                        flush=True,
-                    )
-                write_jsonl(
-                    log_path,
-                    {
-                        "step": step,
-                        "text_correct": gap["correct"] if gap else None,
-                        "text_mismatched": gap["mismatched"] if gap else None,
-                        "text_gap": gap["gap"] if gap else None,
-                        "text_gap_stderr": gap["gap_stderr"] if gap else None,
-                        "retrieval_top1": retrieval["top1"] if retrieval else None,
-                        "retrieval_clips": retrieval["clips"] if retrieval else None,
-                        "retrieval_candidates": retrieval["candidates"] if retrieval else None,
-                        "retrieval_mean_rank": retrieval["mean_rank"] if retrieval else None,
-                    },
-                )
+
+                if score is not None:
+                    improved = stopper.update(score, step)
+                    if improved:
+                        if best.update(checkpoint, score, step):
+                            best.save_state(best_state_path)
+                            print(
+                                f"[honey] new best {cfg.train.best_metric}={score:.4f} "
+                                f"at step {step} -> {best.path}",
+                                flush=True,
+                            )
+                    if stopper.should_stop:
+                        print(
+                            f"[honey] stopping early at step {step}: no improvement "
+                            f"in {cfg.train.best_metric} for {stopper.since_improvement} "
+                            f"evaluations (best {stopper.best:.4f} at step "
+                            f"{stopper.best_step})",
+                            flush=True,
+                        )
+                        done = True
+                        break
+                    stopper.save_state(stopper_state_path)
 
     store.save(
         unet,
@@ -737,7 +834,13 @@ def main() -> None:
         config=cfg.to_dict(),
         rng=rng_state(),
     )
+    best.save_state(best_state_path)
     print(f"[honey] done in {timer.elapsed:.0f}s -> {store.latest_path}")
+    if best.score is not None:
+        print(
+            f"[honey] best {cfg.train.best_metric}={best.score:.4f} at step "
+            f"{best.step} -> {best.path}"
+        )
 
 
 if __name__ == "__main__":

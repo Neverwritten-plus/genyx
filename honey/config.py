@@ -138,6 +138,24 @@ class TrainConfig:
     caption_binding_margin: float = 0.0
     #: Apply the caption-ranking loss on one step in this many.
     caption_binding_every: int = 4
+    #: How often the held-out evaluation runs. Zero disables it, which is
+    #: what the short CPU presets do: the evaluation samples video and
+    #: costs more than a training step.
+    eval_every: int = 0
+    #: The held-out measurement the best checkpoint is chosen by. The
+    #: options are the ones the evaluation produces: retrieval_top1
+    #: (generalisation), clip_alignment (prompt adherence), consistency
+    #: (temporal consistency) or text_gap.
+    best_metric: str = "retrieval_top1"
+    #: Stop after this many evaluations without an improvement. Zero turns
+    #: the early stop off and lets the run use its whole step budget.
+    early_stop_patience: int = 0
+    #: The smallest change that counts as an improvement.
+    early_stop_min_delta: float = 0.0
+    #: Resume from the newest checkpoint in the output directory when the
+    #: run starts, so an interrupted session continues instead of starting
+    #: over.
+    auto_resume: bool = True
 
 
 @dataclass
@@ -281,6 +299,9 @@ def cpu_base() -> Config:
             log_every=25,
             save_every=500,
             sample_every=500,
+            eval_every=500,
+            best_metric="retrieval_top1",
+            early_stop_patience=4,
             num_workers=2,
             device="cpu",
             perceptual_kind="grad",
