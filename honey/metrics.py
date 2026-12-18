@@ -218,6 +218,59 @@ class ClipAligner:
             similarity = (image_features @ text_features.T).squeeze(-1)
         return float(similarity.mean())
 
+    def embed_images(self, frames: np.ndarray) -> "np.ndarray | None":
+        """The normalised CLIP embedding of a clip's frames, averaged.
+
+        One vector per clip, so clips can be compared with each other and
+        with prompts in the same space.
+        """
+
+        if not self._load():
+            return None
+        torch = self._torch
+        array = _as_uint8(frames)
+        if array.shape[0] == 0:
+            return None
+
+        from PIL import Image
+
+        images = [
+            Image.fromarray(frame).resize((CLIP_SIDE, CLIP_SIDE)) for frame in array
+        ]
+        with torch.no_grad():
+            inputs = self._processor(images=images, return_tensors="pt")
+            features = self._features(
+                self._model.get_image_features(pixel_values=inputs["pixel_values"])
+            )
+            features = features.float().cpu().numpy()
+        vector = features.mean(axis=0)
+        norm = float((vector**2).sum() ** 0.5)
+        if norm <= 0.0:
+            return None
+        return vector / norm
+
+    def embed_texts(self, texts: list[str]) -> "np.ndarray | None":
+        """The normalised CLIP embedding of each prompt, one row per prompt."""
+
+        if not self._load():
+            return None
+        torch = self._torch
+        if not texts:
+            return None
+
+        with torch.no_grad():
+            inputs = self._processor(text=texts, return_tensors="pt", padding=True, truncation=True)
+            features = self._features(
+                self._model.get_text_features(
+                    input_ids=inputs["input_ids"],
+                    attention_mask=inputs.get("attention_mask"),
+                )
+            )
+            features = features.float().cpu().numpy()
+        norms = (features**2).sum(axis=1, keepdims=True) ** 0.5
+        norms[norms == 0.0] = 1.0
+        return features / norms
+
 
 def describe(path: str | Path) -> dict[str, float]:
     """The metrics of a clip already on disk, read with OpenCV if it is there."""
