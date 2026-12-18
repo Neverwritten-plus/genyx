@@ -34,79 +34,11 @@ import re
 from pathlib import Path
 
 # Every way of saying what each UCF101 class shows. All of the paraphrases of
-# one class describe the same event; they differ only in wording.
-ACTION_PARAPHRASES: dict[str, tuple[str, ...]] = {
-    "ApplyEyeMakeup": (
-        "a person applies eye makeup with a brush",
-        "a woman applies eye makeup",
-        "someone puts makeup on their eyes",
-        "a person applies eyeshadow to their eyelid",
-        "a person reapplies their eye makeup",
-    ),
-    "ApplyLipstick": (
-        "a person applies lipstick to their lips",
-        "a woman puts on lipstick",
-        "someone applies lip colour to their mouth",
-        "a person paints their lips with lipstick",
-        "a person reapplies lipstick",
-    ),
-    "Archery": (
-        "an archer draws a bowstring and looses an arrow",
-        "a person shoots an arrow with a bow",
-        "an archer aims at a target and releases the string",
-        "a person pulls a bowstring back to shoot",
-        "a person fires an arrow at a target",
-    ),
-    "BabyCrawling": (
-        "a baby crawls across the floor on hands and knees",
-        "a baby moves forward by crawling",
-        "an infant crawls along the ground",
-        "a baby pulls itself along the floor",
-        "a baby learns to crawl",
-    ),
-    "BalanceBeam": (
-        "a gymnast balances and poses on a balance beam",
-        "a person performs a routine on a balance beam",
-        "a gymnast walks along a narrow beam",
-        "a person holds a pose standing on a beam",
-        "a gymnast turns and poses on the beam",
-    ),
-    "BandMarching": (
-        "a marching band plays while the members march in step",
-        "musicians in uniform march and play their instruments",
-        "a band marches forward playing",
-        "a group of players march together in formation",
-        "a marching band performs on the move",
-    ),
-    "BaseballPitch": (
-        "a pitcher winds up and throws the baseball",
-        "a baseball player pitches the ball to the batter",
-        "a pitcher delivers a pitch toward home plate",
-        "a player throws a fastball",
-        "a pitcher raises his leg and releases the ball",
-    ),
-    "Basketball": (
-        "a player dribbles and passes the basketball on court",
-        "a basketball player moves with the ball",
-        "a player handles the basketball during a game",
-        "a person dribbles the basketball",
-        "a basketball player passes the ball to a teammate",
-    ),
-    "BasketballDunk": (
-        "a basketball player leaps up and dunks the ball into the hoop",
-        "a player jumps and stuffs the ball through the basket",
-        "a basketball player hangs on the rim after a dunk",
-        "a player elevates and dunks the ball down into the hoop",
-        "a person dunks the basketball",
-    ),
-    "BenchPress": (
-        "a lifter lies on a bench and presses a barbell upward",
-        "a person pushes a barbell up while lying on a bench",
-        "a weightlifter performs a bench press",
-        "a person lifts the barbell above their chest",
-        "a bodybuilder presses weights on a bench",
-    ),
-}
+# one class describe the same event; they differ only in wording. The table
+# itself lives in its own module because it covers all 101 classes.
+from .ucf101_paraphrases import UCF101_PARAPHRASES
+
+ACTION_PARAPHRASES: dict[str, tuple[str, ...]] = dict(UCF101_PARAPHRASES)
 
 
 def action_name(path: Path) -> str:

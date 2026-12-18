@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re
 from pathlib import Path
 
 import torch
@@ -138,15 +139,39 @@ def build_dataset(cfg, synthetic: bool):
     )
 
 
+def group_key(path) -> str:
+    """The source-video group a clip belongs to.
+
+    UCF101 names its clips `v_Class_gNN_cMM.avi`. The `gNN` part is the group:
+    the four to seven videos of one group are cut from the same long video, so
+    they share a background, a viewpoint and often the same actors. A split
+    that puts one of them in the training set and another in the validation
+    set measures how well the model recognises a *shooting setup*, not how well
+    it generalises to new footage.
+
+    The key therefore carries the class as well as the group number, because
+    the same group number is reused across classes.
+    """
+
+    from .data.captions import action_name
+
+    stem = Path(path).stem
+    match = re.search(r"_g(\d+)", stem)
+    group = match.group(1) if match else stem
+    return f"{action_name(Path(path))}/g{group}"
+
+
 def holdout_split(dataset, fraction: float, seed: int = 0):
     """Split a clip dataset into a training half and a held-out half.
 
-    The split is made **by video**, not by clip. The clips of one video are
-    near-duplicates of each other, so a split that cuts between clips lets
-    the model meet a validation clip it has already memorised, and the
-    metrics then measure memorisation instead of generalisation.
+    The split is made **by source-video group**, not by clip and not even by
+    video. The clips of one video are near-duplicates of each other, and the
+    videos of one group are cut from the same long video, so both are near
+    duplicates of each other in a stronger sense. A split that cuts inside a
+    group lets the model meet validation footage it has already memorised, and
+    the metrics then measure memorisation instead of generalisation.
 
-    The seed is fixed, so the same videos are held out on every run and two
+    The seed is fixed, so the same groups are held out on every run and two
     runs can be compared against each other.
     """
 
@@ -157,11 +182,23 @@ def holdout_split(dataset, fraction: float, seed: int = 0):
     if not videos or fraction <= 0:
         return dataset, None
 
+    # Group the videos, then shuffle the groups rather than the videos: every
+    # video of a group lands on the same side of the split.
+    groups: dict[str, list[Path]] = {}
+    for path in videos:
+        groups.setdefault(group_key(path), []).append(path)
+    if len(groups) < 2:
+        return dataset, None
+
     rng = random.Random(seed)
-    order = list(videos)
+    order = sorted(groups)
     rng.shuffle(order)
     cut = max(1, int(round(len(order) * fraction)))
-    held = set(order[:cut])
+    held_groups = set(order[:cut])
+
+    held = {path for key in held_groups for path in groups[key]}
+    if not held:
+        return dataset, None
 
     validation = copy.copy(dataset)
     validation.samples = [
