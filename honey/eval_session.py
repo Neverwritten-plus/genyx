@@ -42,6 +42,36 @@ EVAL_PROMPTS = (
 )
 
 
+def build_eval_prompts(count: int = 32, offset: int = 0) -> tuple[str, ...]:
+    """A deterministic spread of prompts taken from the wording table.
+
+    The eight fixed prompts above are what the training loop evaluates on,
+    because every evaluation is a full sampling run and the loop runs one
+    every few hundred steps. A benchmark wants more than eight prompts
+    before it treats a number as a score, so this builds a wider set: the
+    classes of the corpus are taken in a fixed order and spread evenly
+    across it, and every prompt is the first wording of its class.
+
+    The same arguments always give the same prompts, so two runs are
+    compared on the same ground.
+    """
+
+    from .data.ucf101_paraphrases import UCF101_PARAPHRASES
+
+    classes = sorted(UCF101_PARAPHRASES)
+    if not classes or count <= 0:
+        return ()
+    step = max(len(classes) // max(count, 1), 1)
+    picked: list[str] = []
+    index = offset % len(classes)
+    while len(picked) < count and len(picked) < len(classes):
+        wordings = UCF101_PARAPHRASES[classes[index]]
+        if wordings:
+            picked.append(wordings[0])
+        index = (index + step) % len(classes)
+    return tuple(picked)
+
+
 def sample_frames(
     unet,
     vae,

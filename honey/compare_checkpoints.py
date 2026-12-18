@@ -353,6 +353,14 @@ def main() -> None:
     parser.add_argument("--vae", default="honey/checkpoints/vae_last.pt")
     parser.add_argument("--preset", default="cpu_base")
     parser.add_argument("--prompts", nargs="*", default=None)
+    parser.add_argument(
+        "--prompt-set",
+        choices=("core", "full"),
+        default="core",
+        help="'core' is the eight fixed evaluation prompts; 'full' is a wider "
+        "deterministic spread taken from the wording table",
+    )
+    parser.add_argument("--prompt-count", type=int, default=32)
     parser.add_argument("--seeds", default="0")
     parser.add_argument("--steps", type=int, default=8)
     parser.add_argument("--guidance", type=float, default=2.0)
@@ -369,9 +377,14 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    from .eval_session import EVAL_PROMPTS
+    from .eval_session import EVAL_PROMPTS, build_eval_prompts
 
-    prompts = args.prompts or list(EVAL_PROMPTS)
+    if args.prompts:
+        prompts = list(args.prompts)
+    elif args.prompt_set == "full":
+        prompts = list(build_eval_prompts(args.prompt_count))
+    else:
+        prompts = list(EVAL_PROMPTS)
     seeds = [int(value) for value in str(args.seeds).split(",") if value.strip()]
 
     run(

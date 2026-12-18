@@ -62,6 +62,20 @@ class CompareCheckpointsTests(unittest.TestCase):
         self.assertEqual(int(array.min()), 0)
         self.assertEqual(int(array.max()), 0)
 
+    def test_build_eval_prompts_is_deterministic_and_spread(self):
+        from honey.eval_session import build_eval_prompts
+
+        first = build_eval_prompts(16)
+        second = build_eval_prompts(16)
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 16)
+        self.assertEqual(len(set(first)), 16)
+
+    def test_build_eval_prompts_handles_nothing_asked_for(self):
+        from honey.eval_session import build_eval_prompts
+
+        self.assertEqual(build_eval_prompts(0), ())
+
 
 if __name__ == "__main__":
     unittest.main()

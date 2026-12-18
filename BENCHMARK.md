@@ -4,10 +4,11 @@ This is the honest measurement of what the two HONEY models do today. Every
 number below was produced by a command in this repository on the machine
 that ran it, and the commands are given so the numbers can be produced again.
 
-**HONEY Core is not production ready.** It reads the prompt weakly, it
-generates at 64×64, and the trained checkpoints do not beat an untrained
-network of the same shape by a margin that would survive a hard look. The
-measurements are here so that claim can be checked rather than taken on
+**HONEY Core is not production ready.** On 32 held-out prompts its
+retrieval score is exactly the chance level (1 clip in 32), and its mean
+rank is no better than that of an *untrained* network of the same shape. It
+generates at 64×64, and the 256×256 the studio serves is an upscale of that.
+The measurements are here so that claim can be checked rather than taken on
 trust.
 
 ---
@@ -95,6 +96,40 @@ The honest summary: the trained checkpoints are slightly better at matching
 the prompt and produce steadier, less noisy pictures than noise, but the
 margin over an untrained network of the same shape is too small to call a
 demonstrable improvement on prompt adherence.
+
+### 2.2b The wider run — 32 prompts, chance is 0.031
+
+Eight prompts are enough to catch a collapse, not enough to be a score, so
+the comparison was repeated on 32 prompts spread across the corpus
+(`--prompt-set full`, one wording per class, deterministic):
+
+```bash
+python3 -m honey.compare_checkpoints \
+  --checkpoints step9615=honey/checkpoints/diffusion_009615.pt \
+  --checkpoints step60k=honey/checkpoints/diffusion_last.pt \
+  --prompt-set full --prompt-count 32 --seeds 0 --steps 50 --guidance 3 \
+  --output honey/reports/core_checkpoints_32
+```
+
+| checkpoint | CLIP | consistency | motion | sharpness | contrast | blank | retrieval | mean rank | s/clip |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| step9615 | 0.2136 | 0.9125 | 49.07 | 20.50 | 72.90 | 0.0000 | 0.0313 | 16.41 | 6.89 |
+| step60k | 0.2182 | 0.8338 | 64.80 | 19.12 | 79.75 | 0.0000 | 0.0313 | 16.72 | 6.99 |
+| untrained | 0.2126 | 0.9155 | 73.20 | 29.66 | 84.65 | 0.0000 | 0.0313 | 16.66 | 6.78 |
+
+Chance is `1/32 = 0.0313` and the chance mean rank is 16.5 of 32. Every
+variant sits exactly on chance: the 60,000 step model retrieves its own
+prompt for one clip in thirty-two, and its mean rank (16.72) is *worse* than
+the untrained network's (16.66). On thirty-two held-out prompts, **HONEY
+Core does not read the prompt.** The eight-prompt table above was not too
+small to see it; the wider run simply confirms it.
+
+The only signal that survives is the CLIP alignment, and it is small: 0.2182
+for the trained 60,000 step model against 0.2126 for an untrained network
+of the same shape, a difference of 0.006.
+
+This is the single most important number in this report, and it is why
+HONEY Core is not called production ready.
 
 ### 2.3 What it cost
 
@@ -193,9 +228,11 @@ the base model**, and HONEY Vision is not declared ready.
    waiting for a GPU slot.
 5. **Everything runs on free tiers.** Two Kaggle T4 sessions can run at a
    time, and the queue is currently the bottleneck, not the code.
-6. **The evaluation prompts are eight.** Enough to catch a collapse, not
-   enough to be a benchmark. The prompt set should grow before the numbers
-   are treated as a score.
+6. **The training-time evaluation still uses eight prompts.** The benchmark
+   above uses 32; the loop inside the training run still uses eight, because
+   every evaluation is a full sampling run and the loop runs one every few
+   hundred steps. The two should be brought closer together once the
+   training run is on a GPU and the evaluation is affordable.
 
 ---
 
@@ -205,14 +242,22 @@ the base model**, and HONEY Vision is not declared ready.
    `python3 -m honey_vision.compare_checkpoints --base "" --adapters step400=… --adapters step800=…`,
    then keep the adapter only if it beats the base model on prompt adherence
    *and* temporal consistency.
-2. **Grow the Core evaluation** from 8 prompts to at least 32, drawn from the
-   held-out groups, and report retrieval with a confidence interval.
+2. **Report retrieval with a confidence interval.** The 32-prompt run gives a
+   point estimate of exactly chance; the next version of the comparison
+   should report the interval, so "no better than chance" is a statement
+   about the measurement and not about one sample.
 3. **Train Core on the T4** (the queued kernel) rather than on the CPU, and
    let the early-stopping decide the step count instead of a fixed 60,000.
 4. **Attack the flicker** directly: the 60k checkpoint's flicker of 13.4 is
    the clearest regression in the table, and a temporal-consistency term in
    the loss is the obvious thing to try.
-5. **Only then** raise the resolution, which is pointless while the model
+5. **Fix the text pathway before the capacity.** A 7M-parameter model at
+   64×64 with 8 frames cannot be expected to read a caption. The evidence
+   points at the conditioning, not at the step count: the training loss does
+   separate the correct caption from a mismatched one (text gap 0.96) while
+   the samples do not. That gap between the loss and the samples is the
+   thing to close.
+6. **Only then** raise the resolution, which is pointless while the model
    cannot follow the prompt.
 
 ## 6. Reproducing everything
@@ -224,6 +269,13 @@ python3 -m honey.compare_checkpoints \
   --vae honey/checkpoints/vae_last.pt \
   --seeds 0,1 --steps 50 --guidance 3 \
   --output honey/reports/core_checkpoints
+
+# the wider, 32-prompt comparison (about 15 minutes on two CPU cores)
+python3 -m honey.compare_checkpoints \
+  --checkpoints step9615=honey/checkpoints/diffusion_009615.pt \
+  --checkpoints step60k=honey/checkpoints/diffusion_last.pt \
+  --prompt-set full --prompt-count 32 --seeds 0 --steps 50 --guidance 3 \
+  --output honey/reports/core_checkpoints_32
 
 # the test suites
 cd honey && python3 -m unittest discover -s honey/tests -t .
