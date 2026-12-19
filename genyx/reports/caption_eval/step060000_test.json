@@ -1,0 +1,161 @@
+{
+  "unet": "genyx/checkpoints/diffusion_last.pt",
+  "data": "genyx/data/extracted/UCF101_subset/test",
+  "clips": 10,
+  "timesteps": [
+    25,
+    50,
+    75,
+    100,
+    150
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "chance": 0.1,
+  "independence": {
+    "data": "genyx/data/extracted/UCF101_subset/test",
+    "measured_groups": 30,
+    "disjoint": true,
+    "overlap": {
+      "train": [],
+      "val": []
+    }
+  },
+  "naive": {
+    "hits": 64,
+    "trials": 150,
+    "accuracy": 0.4266666666666667,
+    "binomial_p": 2.5278337575924736e-25,
+    "interval_would_be": "0.427 +/- 0.040"
+  },
+  "clustered": {
+    "accuracy": 0.4266666666666667,
+    "ci_low": 0.20666666666666667,
+    "ci_high": 0.6466666666666666,
+    "ci_level": 0.95,
+    "chance": 0.1,
+    "above_chance": true,
+    "clusters": 10,
+    "observations": 150,
+    "p_value": 0.0448955104489551,
+    "test": "one-sample sign-flip over clip accuracies",
+    "sign_test_p_value": 0.34375,
+    "clips_above_chance": 7,
+    "clips_below_chance": 3,
+    "clips_tied": 0,
+    "significant": true,
+    "resamples": 10000
+  },
+  "by_timestep": {
+    "25": {
+      "hits": 15,
+      "trials": 30,
+      "accuracy": 0.5
+    },
+    "50": {
+      "hits": 14,
+      "trials": 30,
+      "accuracy": 0.4666666666666667
+    },
+    "75": {
+      "hits": 13,
+      "trials": 30,
+      "accuracy": 0.43333333333333335
+    },
+    "100": {
+      "hits": 12,
+      "trials": 30,
+      "accuracy": 0.4
+    },
+    "150": {
+      "hits": 10,
+      "trials": 30,
+      "accuracy": 0.3333333333333333
+    }
+  },
+  "per_clip": [
+    {
+      "clip": 0,
+      "trials": 15,
+      "accuracy": 0.06666666666666667
+    },
+    {
+      "clip": 6,
+      "trials": 15,
+      "accuracy": 0.2
+    },
+    {
+      "clip": 10,
+      "trials": 15,
+      "accuracy": 1.0
+    },
+    {
+      "clip": 17,
+      "trials": 15,
+      "accuracy": 0.2
+    },
+    {
+      "clip": 26,
+      "trials": 15,
+      "accuracy": 0.6666666666666666
+    },
+    {
+      "clip": 30,
+      "trials": 15,
+      "accuracy": 0.6
+    },
+    {
+      "clip": 39,
+      "trials": 15,
+      "accuracy": 0.8666666666666667
+    },
+    {
+      "clip": 49,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 60,
+      "trials": 15,
+      "accuracy": 0.6666666666666666
+    },
+    {
+      "clip": 66,
+      "trials": 15,
+      "accuracy": 0.0
+    }
+  ],
+  "baseline": {
+    "unet": "genyx/checkpoints/diffusion_009615.pt",
+    "naive_accuracy": 0.18,
+    "clustered": {
+      "accuracy": 0.18,
+      "ci_low": 0.04,
+      "ci_high": 0.38,
+      "ci_level": 0.95,
+      "chance": 0.1,
+      "above_chance": false,
+      "clusters": 10,
+      "observations": 150,
+      "p_value": 0.5783421657834217,
+      "test": "one-sample sign-flip over clip accuracies",
+      "sign_test_p_value": 0.75390625,
+      "clips_above_chance": 4,
+      "clips_below_chance": 6,
+      "clips_tied": 0,
+      "significant": false,
+      "resamples": 10000
+    }
+  },
+  "paired_vs_baseline": {
+    "estimate": 0.24666666666666667,
+    "low": -0.10666666666666672,
+    "high": 0.5733333333333334,
+    "resamples": 10000,
+    "clusters": 10,
+    "excludes_zero": false
+  }
+}

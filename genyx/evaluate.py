@@ -118,6 +118,7 @@ def caption_retrieval(
     seed: int = 0,
     latent_stats: tuple[torch.Tensor, torch.Tensor] | None = None,
     normalize: bool = True,
+    per_item: bool = False,
 ):
     """How often the model's own loss prefers the *right* caption.
 
@@ -135,6 +136,12 @@ def caption_retrieval(
     The latents are normalised with the training statistics unless
     `normalize` is turned off, because that is the distribution the U-Net
     was trained on.
+
+    With `per_item=True` the result also carries the per-clip detail —
+    the rank the correct caption took for each clip — which is what a
+    repeated-trial analysis needs. A clip measured many times is one
+    observation, not many, and the per-clip record is what lets the
+    analysis cluster on it.
     """
 
     indices = pick_distinct(dataset, count)
@@ -176,7 +183,7 @@ def caption_retrieval(
             top1 += 1
 
     chance = 1.0 / len(candidates)
-    return {
+    result = {
         "clips": len(items),
         "candidates": len(candidates),
         "timestep": int(timestep),
@@ -187,6 +194,21 @@ def caption_retrieval(
         "mean_correct_loss": float(correct_losses.mean()),
         "captions": captions,
     }
+    if per_item:
+        result["items"] = [
+            {
+                "index": int(index),
+                "caption": caption,
+                "rank": int(rank),
+                "correct": bool(rank == 1),
+                "correct_loss": float(correct_losses[row]),
+                "best_loss": float(losses[row].min()),
+            }
+            for row, (index, caption, rank) in enumerate(
+                zip(indices, captions, ranks)
+            )
+        ]
+    return result
 
 
 def conditional_gap(

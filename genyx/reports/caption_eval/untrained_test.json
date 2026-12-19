@@ -1,0 +1,132 @@
+{
+  "unet": "untrained",
+  "data": "genyx/data/extracted/UCF101_subset/test",
+  "clips": 10,
+  "timesteps": [
+    25,
+    50,
+    75,
+    100,
+    150
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "chance": 0.1,
+  "independence": {
+    "data": "genyx/data/extracted/UCF101_subset/test",
+    "measured_groups": 30,
+    "disjoint": true,
+    "overlap": {
+      "train": [],
+      "val": []
+    }
+  },
+  "naive": {
+    "hits": 23,
+    "trials": 150,
+    "accuracy": 0.15333333333333332,
+    "binomial_p": 0.02564011708862667,
+    "interval_would_be": "0.153 +/- 0.029"
+  },
+  "clustered": {
+    "accuracy": 0.15333333333333332,
+    "ci_low": 0.0,
+    "ci_high": 0.3466666666666667,
+    "ci_level": 0.95,
+    "chance": 0.1,
+    "above_chance": false,
+    "clusters": 10,
+    "observations": 150,
+    "p_value": 0.8016198380161984,
+    "test": "one-sample sign-flip over clip accuracies",
+    "sign_test_p_value": 0.34375,
+    "clips_above_chance": 3,
+    "clips_below_chance": 7,
+    "clips_tied": 0,
+    "significant": false,
+    "resamples": 10000
+  },
+  "by_timestep": {
+    "25": {
+      "hits": 5,
+      "trials": 30,
+      "accuracy": 0.16666666666666666
+    },
+    "50": {
+      "hits": 4,
+      "trials": 30,
+      "accuracy": 0.13333333333333333
+    },
+    "75": {
+      "hits": 5,
+      "trials": 30,
+      "accuracy": 0.16666666666666666
+    },
+    "100": {
+      "hits": 4,
+      "trials": 30,
+      "accuracy": 0.13333333333333333
+    },
+    "150": {
+      "hits": 5,
+      "trials": 30,
+      "accuracy": 0.16666666666666666
+    }
+  },
+  "per_clip": [
+    {
+      "clip": 0,
+      "trials": 15,
+      "accuracy": 0.26666666666666666
+    },
+    {
+      "clip": 6,
+      "trials": 15,
+      "accuracy": 0.9333333333333333
+    },
+    {
+      "clip": 10,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 17,
+      "trials": 15,
+      "accuracy": 0.3333333333333333
+    },
+    {
+      "clip": 26,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 30,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 39,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 49,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 60,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 66,
+      "trials": 15,
+      "accuracy": 0.0
+    }
+  ],
+  "baseline": null
+}
