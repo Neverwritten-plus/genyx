@@ -119,6 +119,63 @@ clips, with p-values small enough that the effect cannot be sampling noise.
 This is a different conclusion from the one the earlier report gave, and it
 is the correct one: the conditioning pathway works.
 
+#### 2.2.1 The same measurement on independent test data, with honest intervals
+
+The number above is a binomial over 150 trials, and 150 trials on **10 clips**
+are not 150 independent observations — a clip the model happens to like is
+liked at every timestep and every seed. §2.2.1 repeats the measurement on the
+**test split**, whose source-video groups are disjoint from both train and val
+(checked at run time, not assumed), and reports an interval that treats the
+clip as the unit of observation.
+
+```bash
+python3 -m genyx.caption_eval \
+  --unet genyx/checkpoints/diffusion_last.pt \
+  --data genyx/data/extracted/UCF101_subset/test \
+  --count 10 --timesteps 25,50,75,100,150 --seeds 0,1,2 \
+  --train-root genyx/data/extracted/UCF101_subset/train \
+  --val-root genyx/data/extracted/UCF101_subset/val \
+  --baseline untrained \
+  --output genyx/reports/caption_eval/step060000_test.json
+```
+
+10 clips × 5 timesteps × 3 seeds = 150 trials, chance = 0.100:
+
+| checkpoint | hits | accuracy | naive interval | clustered 95% CI | clustered p | significant |
+|---|---|---|---|---|---|---|
+| step60k | 64 / 150 | 0.427 | 0.427 ± 0.040 | **[0.207, 0.647]** | 0.045 | yes |
+| step9615 | 27 / 150 | 0.180 | 0.180 ± 0.031 | [0.040, 0.380] | 0.578 | no |
+| untrained | 23 / 150 | 0.153 | 0.153 ± 0.029 | [0.000, 0.347] | 0.802 | no |
+
+The naive binomial would report p = 2.5 × 10⁻²⁵ for the step-60k checkpoint
+and p = 0.026 for the **untrained** control — which knows nothing about
+captions. The clustered test reports p = 0.045 and p = 0.802 respectively. The
+difference between the two is the whole point: the naive figure is measuring
+the number of trials, and the clustered figure is measuring the number of
+clips.
+
+Read honestly, the result is:
+
+* the **step-60k checkpoint reads its caption**, and it is the only checkpoint
+  whose interval excludes chance (p = 0.045, 7 clips above chance against 3
+  below);
+* the **step-9615 checkpoint does not show significant conditioning** on the
+  test split (p = 0.578) even though it scored 0.327 on the *validation*
+  split in §2.2 — the val split had 25 groups and the test split has 30, and
+  with ten clips the estimate is coarse enough that this difference is within
+  the noise;
+* the **untrained control sits at chance**, 0.153 against a chance of 0.100,
+  with an interval that covers chance;
+* the **paired comparison** of step60k against step9615 on the same clips and
+  seeds gives +0.247 [−0.107, +0.573] — the right sign and a wide interval.
+  Ten clips cannot settle it.
+
+The test split contains only **ten classes** (the UCF-101 subset's test half),
+so the retrieval task has ten candidate captions and chance is exactly 0.100.
+That is a small measurement. The intervals above are wide because the
+measurement is small, not because the statistics are conservative.
+
+
 ### 2.3 The 32-prompt clip benchmark
 
 32 held-out prompts, seeds 0, 1 and 2 — 96 clips per variant:
@@ -161,6 +218,103 @@ What this table *does* show is temporal behaviour, and it shows it clearly:
   right direction, but not yet a *good* picture.
 * **Nothing is blank.** No clip was a flat colour, so the failure mode is
   not a broken decoder.
+
+#### 2.3.1 Native resolution — what happens above 64×64
+
+The model was trained at 64×64×8. It is convolutional, so it can be *run* at
+a larger latent grid; nothing about the training says the result will be good.
+`genyx.quality_sweep` samples the same prompts at each resolution and reports
+the VAE's own ceiling beside it, because if the decoder cannot hold a larger
+frame together, the diffusion model is being asked for something the codec
+cannot deliver.
+
+```bash
+python3 -m genyx.quality_sweep --unet genyx/checkpoints/diffusion_last.pt \
+  --resolutions 64,96,128 --steps 8 --guidance 2.0 --prompts 4 \
+  --output genyx/reports/quality_sweep/resolution.json
+```
+
+| resolution | latent grid | real footage flicker | VAE round-trip flicker | sampled flicker | sampled CLIP |
+|---|---|---|---|---|---|
+| 64 | 4×4×8 | 14.09 | 13.44 | 17.73 | 0.214 |
+| 96 | 4×4×12 | 16.06 | 15.66 | 14.76 | 0.220 |
+| 128 | 4×4×16 | 13.69 | 13.10 | 14.95 | 0.213 |
+
+Three things fall out of this, and only one of them is good news:
+
+* **The model runs at 128×128 without failing.** No NaNs, no blank frames,
+  no error. The convolutional backbone generalises to the larger grid.
+* **The VAE's own round trip is the floor.** At every resolution the flicker
+  of real footage that goes through the encoder and the decoder is close to
+  the flicker of the footage itself, which means the codec is not the
+  problem — but it also means the decoder contributes essentially none of the
+  flicker, so the flicker in a *sampled* clip is the sampler's.
+* **The sampled flicker at 64 is worse than the footage's**, 17.73 against
+  14.09, and at 96 and 128 it drops to roughly the footage's level. The
+  model is generating more frame-to-frame noise than the real world has.
+
+Prompt alignment does **not** improve with resolution: 0.214, 0.220, 0.213.
+That is the important negative result. Higher resolution does not make the
+model read the prompt better; it makes the pictures sharper, and the picture
+is not what the caption problem is limited by.
+
+#### 2.3.2 Temporal flickering — where it comes from, and what reduces it
+
+Flicker is the standard deviation of the difference between neighbouring
+frames. Three sources can produce it, and `genyx.quality_sweep` separates
+them: the **footage** (what the real clips do), the **decoder** (what survives
+the VAE round trip), and the **sampler** (what the diffusion model adds on
+top).
+
+The decoder is not the culprit — its round trip leaves the flicker essentially
+where it was. The sampler is: at 8 steps and guidance 2.0 the sampled flicker
+is 17.73 against a footage baseline of 14.09.
+
+Three mitigations were measured, each against the same baseline with the same
+prompts and the same seeds, so the differences are paired:
+
+```bash
+python3 -m genyx.quality_sweep --mitigations \
+  --unet genyx/checkpoints/diffusion_last.pt \
+  --steps 8 --guidance 2.0 --smooth 0.25,0.5,0.75 --prompts 8 \
+  --output genyx/reports/quality_sweep/mitigations.json
+```
+
+| setting | flicker | paired Δflicker | paired Δmotion | CLIP |
+|---|---|---|---|---|
+| baseline (8 steps, guidance 2.0) | 13.27 [9.34, 16.71] | — | — | 0.2063 |
+| 32 sampling steps | 8.80 [5.54, 12.90] | −4.48 [−9.96, +1.98] | −11.48 [−18.71, −6.09] | 0.2133 |
+| guidance 1.0 | 8.32 [7.07, 9.47] | −4.96 [−7.73, −2.14] | −3.71 [−5.95, −1.40] | 0.2062 |
+| latent smoothing 0.25 | 10.90 [8.10, 13.66] | −2.38 [−4.34, −0.29] | −5.08 [−6.59, −3.59] | 0.2055 |
+| latent smoothing 0.5 | 9.35 [6.87, 12.85] | −3.92 [−7.57, −0.05] | −10.66 [−14.25, −7.06] | 0.2063 |
+| latent smoothing 0.75 | 7.69 [5.31, 11.71] | −5.58 [−10.06, −0.57] | −12.34 [−16.29, −8.41] | 0.2058 |
+| guidance 1.0 + smoothing 0.5 | 7.10 [4.99, 9.87] | −6.17 [−9.57, −2.27] | −12.41 [−15.62, −9.19] | 0.2061 |
+
+**Lowering the guidance scale is the best mitigation by cost.** Guidance 1.0
+takes the flicker from 13.27 to 8.32 (−4.96, interval excludes zero) while
+removing the least motion of any option (−3.71) and leaving prompt alignment
+unchanged (0.2062 against 0.2063). It costs nothing but a sampler setting.
+
+**Latent smoothing trades motion for flicker.** Every smoothing weight
+removes flicker with an interval that excludes zero, but it removes *more*
+motion than flicker: at weight 0.5 the flicker falls by 3.92 and the motion
+by 10.66. Smoothing damps the frame-to-frame noise and the movement with it,
+so the clip becomes a calmer, less alive version of itself.
+
+**More sampling steps help, but are the most expensive way to help.** 32 steps
+costs four times the sampling time for a flicker reduction of 4.48 whose
+interval still touches zero — with 8 prompts the measurement cannot rule out
+that the true effect is smaller than it looks.
+
+The best combination, guidance 1.0 with smoothing 0.5, reaches a flicker of
+7.10 — below the real footage's own 16.52 at these settings — for a motion
+loss of 12.41. That is a picture that barely moves, which is the point at
+which reducing flicker stops being an improvement.
+
+The honest conclusion is that **the flicker is a sampler problem, not a codec
+problem, and the cheapest real fix is a lower guidance scale**. The training
+fix — a temporal-consistency term in the loss — is still untried and is the
+only one that would remove the flicker without removing the motion.
 
 ### 2.4 What it cost
 

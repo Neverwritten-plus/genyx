@@ -1,0 +1,216 @@
+{
+  "unet": "genyx/checkpoints/diffusion_last.pt",
+  "data": "genyx/data/extracted/UCF101_subset/test",
+  "prompts": [
+    "a person applies eye makeup with a brush",
+    "a diver jumps from a board and turns in the air",
+    "an athlete sprints and jumps into a sandpit in a long jump",
+    "a rower pulls the oars through the water"
+  ],
+  "steps": [
+    8
+  ],
+  "guidance": [
+    2.0
+  ],
+  "resolutions": {
+    "64": {
+      "latent_grid": [
+        4,
+        4,
+        16
+      ],
+      "real": {
+        "flicker": 14.089354515075684,
+        "motion": 36.73701763153076,
+        "consistency": 0.7227309026817694,
+        "sharpness": 11.264650821685791,
+        "contrast": 70.36341285705566,
+        "blank": 0.0
+      },
+      "reconstruction": {
+        "flicker": 13.438957929611206,
+        "motion": 33.42351818084717,
+        "consistency": 0.7134435117189878,
+        "sharpness": 8.972851395606995,
+        "contrast": 58.903944969177246,
+        "blank": 0.0
+      },
+      "settings": {
+        "steps8_guidance2.0_smooth0.0": {
+          "steps": 8,
+          "guidance": 2.0,
+          "smooth": 0.0,
+          "flicker": {
+            "mean": 17.726250648498535,
+            "low": 15.532295227050781,
+            "high": 19.92020606994629,
+            "prompts": 4
+          },
+          "consistency": {
+            "mean": 0.7755779403565344,
+            "low": 0.7633072665809446,
+            "high": 0.7912156126965666,
+            "prompts": 4
+          },
+          "motion": {
+            "mean": 61.295639991760254,
+            "low": 53.40200614929199,
+            "high": 67.01305675506592,
+            "prompts": 4
+          },
+          "sharpness": {
+            "mean": 16.41301965713501,
+            "low": 14.199706554412842,
+            "high": 17.89037322998047,
+            "prompts": 4
+          },
+          "contrast": {
+            "mean": 72.90962409973145,
+            "low": 69.64836311340332,
+            "high": 76.72436141967773,
+            "prompts": 4
+          },
+          "clip_alignment": {
+            "mean": 0.21439766138792038,
+            "low": 0.2078665941953659,
+            "high": 0.22092872858047485,
+            "prompts": 4
+          }
+        }
+      }
+    },
+    "96": {
+      "latent_grid": [
+        4,
+        4,
+        24
+      ],
+      "real": {
+        "flicker": 16.06207013130188,
+        "motion": 45.596957206726074,
+        "consistency": 0.7427423497468192,
+        "sharpness": 7.883216738700867,
+        "contrast": 70.6867504119873,
+        "blank": 0.0
+      },
+      "reconstruction": {
+        "flicker": 15.661675214767456,
+        "motion": 44.120110511779785,
+        "consistency": 0.7404016548225253,
+        "sharpness": 7.12392795085907,
+        "contrast": 60.86075210571289,
+        "blank": 0.0
+      },
+      "settings": {
+        "steps8_guidance2.0_smooth0.0": {
+          "steps": 8,
+          "guidance": 2.0,
+          "smooth": 0.0,
+          "flicker": {
+            "mean": 14.763399839401245,
+            "low": 12.360499858856201,
+            "high": 17.1052463054657,
+            "prompts": 4
+          },
+          "consistency": {
+            "mean": 0.811720153610628,
+            "low": 0.7909613298684833,
+            "high": 0.8243159126622484,
+            "prompts": 4
+          },
+          "motion": {
+            "mean": 63.50125312805176,
+            "low": 56.30211162567139,
+            "high": 69.23389148712158,
+            "prompts": 4
+          },
+          "sharpness": {
+            "mean": 16.888672351837158,
+            "low": 14.24961233139038,
+            "high": 18.924978256225586,
+            "prompts": 4
+          },
+          "contrast": {
+            "mean": 73.84551811218262,
+            "low": 72.02362060546875,
+            "high": 75.91892051696777,
+            "prompts": 4
+          },
+          "clip_alignment": {
+            "mean": 0.22036050260066986,
+            "low": 0.21528544276952744,
+            "high": 0.22748905047774315,
+            "prompts": 4
+          }
+        }
+      }
+    },
+    "128": {
+      "latent_grid": [
+        4,
+        4,
+        32
+      ],
+      "real": {
+        "flicker": 13.687369108200073,
+        "motion": 36.65791702270508,
+        "consistency": 0.7269215343847633,
+        "sharpness": 6.132666230201721,
+        "contrast": 70.29765319824219,
+        "blank": 0.0
+      },
+      "reconstruction": {
+        "flicker": 13.102638483047485,
+        "motion": 35.35146236419678,
+        "consistency": 0.7287157774521512,
+        "sharpness": 5.718743085861206,
+        "contrast": 60.14452838897705,
+        "blank": 0.0
+      },
+      "settings": {
+        "steps8_guidance2.0_smooth0.0": {
+          "steps": 8,
+          "guidance": 2.0,
+          "smooth": 0.0,
+          "flicker": {
+            "mean": 14.953983545303345,
+            "low": 10.29468321800232,
+            "high": 18.385942459106445,
+            "prompts": 4
+          },
+          "consistency": {
+            "mean": 0.8194096923962455,
+            "low": 0.7948468554427728,
+            "high": 0.8600407171329875,
+            "prompts": 4
+          },
+          "motion": {
+            "mean": 66.28178119659424,
+            "low": 61.66825199127197,
+            "high": 71.08931922912598,
+            "prompts": 4
+          },
+          "sharpness": {
+            "mean": 17.34974241256714,
+            "low": 15.764456272125244,
+            "high": 18.71402931213379,
+            "prompts": 4
+          },
+          "contrast": {
+            "mean": 75.97848129272461,
+            "low": 70.37462997436523,
+            "high": 81.58233261108398,
+            "prompts": 4
+          },
+          "clip_alignment": {
+            "mean": 0.21295535564422607,
+            "low": 0.20668086409568787,
+            "high": 0.22102077305316925,
+            "prompts": 4
+          }
+        }
+      }
+    }
+  }
+}

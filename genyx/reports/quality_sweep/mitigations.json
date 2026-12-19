@@ -1,0 +1,267 @@
+{
+  "unet": "genyx/checkpoints/diffusion_last.pt",
+  "data": "genyx/data/extracted/UCF101_subset/test",
+  "prompts": [
+    "a person applies eye makeup with a brush",
+    "a person dries their hair with a hairdryer",
+    "a person cuts vegetables on a kitchen board",
+    "a person pushes themselves up from a handstand",
+    "a kayaker paddles a kayak across the water",
+    "a person plays the dhol drum",
+    "a group of people raft down a river",
+    "a soccer player takes a penalty kick"
+  ],
+  "steps": 8,
+  "guidance": 2.0,
+  "real": {
+    "flicker": 16.51696026325226,
+    "motion": 46.84299659729004,
+    "consistency": 0.7370825475215528,
+    "sharpness": 13.459761261940002,
+    "contrast": 73.18856143951416,
+    "blank": 0.0
+  },
+  "reconstruction": {
+    "flicker": 15.99317741394043,
+    "motion": 42.82587242126465,
+    "consistency": 0.7257726972892007,
+    "sharpness": 9.690317332744598,
+    "contrast": 64.48228454589844,
+    "blank": 0.0
+  },
+  "variants": {
+    "baseline": {
+      "steps": 8,
+      "guidance": 2.0,
+      "smooth": 0.0,
+      "flicker": {
+        "mean": 13.273130983114243,
+        "low": 9.33996552079916,
+        "high": 16.70547389686108,
+        "prompts": 8
+      },
+      "motion": {
+        "mean": 54.92357134819031,
+        "low": 46.39358552098275,
+        "high": 61.943103158473974,
+        "prompts": 8
+      },
+      "clip_alignment": {
+        "mean": 0.20628277771174908,
+        "low": 0.19533928572200238,
+        "high": 0.21807564883492886,
+        "prompts": 8
+      }
+    },
+    "smooth0.25": {
+      "steps": 8,
+      "guidance": 2.0,
+      "smooth": 0.25,
+      "flicker": {
+        "mean": 10.896327883005142,
+        "low": 8.098807971924543,
+        "high": 13.656208750605584,
+        "prompts": 8
+      },
+      "motion": {
+        "mean": 49.83928966522217,
+        "low": 41.882638084888455,
+        "high": 56.316794872283936,
+        "prompts": 8
+      },
+      "clip_alignment": {
+        "mean": 0.20547383837401867,
+        "low": 0.19465135354548693,
+        "high": 0.2176616160199046,
+        "prompts": 8
+      },
+      "paired_flicker_difference": {
+        "mean": -2.3768031001091003,
+        "low": -4.343286567926407,
+        "high": -0.2934321165084839,
+        "prompts": 8
+      },
+      "paired_motion_difference": {
+        "mean": -5.08428168296814,
+        "low": -6.590608137845994,
+        "high": -3.5924464762210833,
+        "prompts": 8
+      }
+    },
+    "smooth0.5": {
+      "steps": 8,
+      "guidance": 2.0,
+      "smooth": 0.5,
+      "flicker": {
+        "mean": 9.351549565792084,
+        "low": 6.870371520519257,
+        "high": 12.854789870977402,
+        "prompts": 8
+      },
+      "motion": {
+        "mean": 44.262980699539185,
+        "low": 37.32850084900856,
+        "high": 49.89385446310044,
+        "prompts": 8
+      },
+      "clip_alignment": {
+        "mean": 0.2062695436179638,
+        "low": 0.19639761745929718,
+        "high": 0.21803535846993327,
+        "prompts": 8
+      },
+      "paired_flicker_difference": {
+        "mean": -3.921581417322159,
+        "low": -7.567171845585107,
+        "high": -0.052552523463963725,
+        "prompts": 8
+      },
+      "paired_motion_difference": {
+        "mean": -10.660590648651123,
+        "low": -14.250484013557434,
+        "high": -7.060965204238889,
+        "prompts": 8
+      }
+    },
+    "smooth0.75": {
+      "steps": 8,
+      "guidance": 2.0,
+      "smooth": 0.75,
+      "flicker": {
+        "mean": 7.694541692733765,
+        "low": 5.313545846939087,
+        "high": 11.705907154083253,
+        "prompts": 8
+      },
+      "motion": {
+        "mean": 42.582568645477295,
+        "low": 35.87289652824401,
+        "high": 48.2546563744545,
+        "prompts": 8
+      },
+      "clip_alignment": {
+        "mean": 0.20583920553326607,
+        "low": 0.1966752188745886,
+        "high": 0.21668615727685392,
+        "prompts": 8
+      },
+      "paired_flicker_difference": {
+        "mean": -5.578589290380478,
+        "low": -10.058667058497667,
+        "high": -0.5687423698604093,
+        "prompts": 8
+      },
+      "paired_motion_difference": {
+        "mean": -12.341002702713013,
+        "low": -16.286455202102662,
+        "high": -8.410195982456207,
+        "prompts": 8
+      }
+    },
+    "steps32": {
+      "steps": 32,
+      "guidance": 2.0,
+      "smooth": 0.0,
+      "flicker": {
+        "mean": 8.796110272407532,
+        "low": 5.538271364569664,
+        "high": 12.896796107292175,
+        "prompts": 8
+      },
+      "motion": {
+        "mean": 43.43901491165161,
+        "low": 36.786866188049316,
+        "high": 48.49766937494278,
+        "prompts": 8
+      },
+      "clip_alignment": {
+        "mean": 0.21327650360763073,
+        "low": 0.2063149898778647,
+        "high": 0.22207466885447502,
+        "prompts": 8
+      },
+      "paired_flicker_difference": {
+        "mean": -4.477020710706711,
+        "low": -9.962644457817078,
+        "high": 1.9776287376880646,
+        "prompts": 8
+      },
+      "paired_motion_difference": {
+        "mean": -11.484556436538696,
+        "low": -18.714941024780273,
+        "high": -6.091450697183609,
+        "prompts": 8
+      }
+    },
+    "guidance1.0": {
+      "steps": 8,
+      "guidance": 1.0,
+      "smooth": 0.0,
+      "flicker": {
+        "mean": 8.317566335201263,
+        "low": 7.073465824127197,
+        "high": 9.47343635559082,
+        "prompts": 8
+      },
+      "motion": {
+        "mean": 51.21770787239075,
+        "low": 42.826973444223405,
+        "high": 58.34632396697998,
+        "prompts": 8
+      },
+      "clip_alignment": {
+        "mean": 0.20616599172353745,
+        "low": 0.19681493774987757,
+        "high": 0.21630696603097022,
+        "prompts": 8
+      },
+      "paired_flicker_difference": {
+        "mean": -4.955564647912979,
+        "low": -7.733106357604266,
+        "high": -2.1389819867908955,
+        "prompts": 8
+      },
+      "paired_motion_difference": {
+        "mean": -3.7058634757995605,
+        "low": -5.946162152290344,
+        "high": -1.4032724857330319,
+        "prompts": 8
+      }
+    },
+    "guidance1.0_smooth0.5": {
+      "steps": 8,
+      "guidance": 1.0,
+      "smooth": 0.5,
+      "flicker": {
+        "mean": 7.102704018354416,
+        "low": 4.99254461824894,
+        "high": 9.867274287343026,
+        "prompts": 8
+      },
+      "motion": {
+        "mean": 42.51470947265625,
+        "low": 35.19881094694137,
+        "high": 48.76814587116241,
+        "prompts": 8
+      },
+      "clip_alignment": {
+        "mean": 0.2061013337224722,
+        "low": 0.19877574327401817,
+        "high": 0.21547124506905677,
+        "prompts": 8
+      },
+      "paired_flicker_difference": {
+        "mean": -6.170426964759827,
+        "low": -9.569417145103216,
+        "high": -2.2650966547429547,
+        "prompts": 8
+      },
+      "paired_motion_difference": {
+        "mean": -12.408861875534058,
+        "low": -15.615286964178084,
+        "high": -9.189634323120117,
+        "prompts": 8
+      }
+    }
+  }
+}
