@@ -40,7 +40,8 @@ ACTIVE_STATES = ("RUNNING", "QUEUED", "COMPLETE", "COMPLETED")
 #: The state a kernel is in when nothing is wrong and it is ready to run.
 IDLE_STATES = ("IDLE", "INACTIVE", "ERROR")
 
-STATE_FILE = Path.home() / ".honey" / "kaggle_push_state.json"
+STATE_FILE = Path.home() / ".genyx" / "kaggle_push_state.json"
+LEGACY_STATE_FILE = Path.home() / ".honey" / "kaggle_push_state.json"
 
 
 def run_kaggle(*args: str) -> tuple[int, str]:
@@ -128,12 +129,19 @@ def main() -> int:
     args = parser.parse_args()
 
     state_path = Path(args.state_file)
-    state = read_state(state_path)
+    if state_path == STATE_FILE and LEGACY_STATE_FILE.exists():
+        # The push state moved with the rename; the old file still holds the
+        # attempt counts, so it is carried over once.
+        state = read_state(LEGACY_STATE_FILE)
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        write_state(state_path, state)
+    else:
+        state = read_state(state_path)
     kernel_state = state.get(args.kernel, {})
     attempts = int(kernel_state.get("attempts", 0))
 
     current = status_of(args.kernel)
-    print(f"[honey] {args.kernel} is {current}")
+    print(f"[genyx] {args.kernel} is {current}")
 
     if args.check_only:
         print(json.dumps(kernel_state, indent=2))
@@ -141,14 +149,14 @@ def main() -> int:
 
     if current in ACTIVE_STATES and not args.force:
         print(
-            f"[honey] not pushing: the kernel is already {current}. "
+            f"[genyx] not pushing: the kernel is already {current}. "
             f"Use --force to push anyway."
         )
         return 0
 
     if attempts >= args.max_attempts:
         print(
-            f"[honey] not pushing: {attempts} attempts have already been made "
+            f"[genyx] not pushing: {attempts} attempts have already been made "
             f"(the limit is {args.max_attempts})."
         )
         return 1
@@ -157,7 +165,7 @@ def main() -> int:
     while attempts < args.max_attempts:
         attempts += 1
         accepted, output = push(args.kernel, directory)
-        print(f"[honey] attempt {attempts}/{args.max_attempts}:")
+        print(f"[genyx] attempt {attempts}/{args.max_attempts}:")
         for line in output.splitlines()[-6:]:
             print(f"    {line}")
 
@@ -172,14 +180,14 @@ def main() -> int:
         state = read_state(state_path)
 
         if accepted:
-            print("[honey] the kernel was accepted")
+            print("[genyx] the kernel was accepted")
             return 0
 
         current = status_of(args.kernel)
-        print(f"[honey] the kernel is {current}; waiting {args.wait_seconds}s")
+        print(f"[genyx] the kernel is {current}; waiting {args.wait_seconds}s")
         time.sleep(args.wait_seconds)
 
-    print("[honey] the attempts are used up")
+    print("[genyx] the attempts are used up")
     return 1
 
 

@@ -13,7 +13,7 @@ that cannot stays at chance no matter how long it trains.
 
 Run it on a handful of classes:
 
-    python -m scripts.overfit_binding --config /tmp/honey_diff2.json --steps 400
+    python -m scripts.overfit_binding --config /tmp/genyx_diff2.json --steps 400
 """
 
 from __future__ import annotations
@@ -26,18 +26,18 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from honey.config import Config  # noqa: E402
-from honey.diffusion.schedule import GaussianDiffusion  # noqa: E402
-from honey.evaluate import caption_retrieval  # noqa: E402
-from honey.models.text_encoder import TextEncoder  # noqa: E402
-from honey.train_diffusion import build_dataset, build_models  # noqa: E402
-from honey.train_utils import load_checkpoint, seed_everything  # noqa: E402
+from genyx.config import Config  # noqa: E402
+from genyx.diffusion.schedule import GaussianDiffusion  # noqa: E402
+from genyx.evaluate import caption_retrieval  # noqa: E402
+from genyx.models.text_encoder import TextEncoder  # noqa: E402
+from genyx.train_diffusion import build_dataset, build_models  # noqa: E402
+from genyx.train_utils import load_checkpoint, seed_everything  # noqa: E402
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Overfit the text binding")
-    parser.add_argument("--config", default="/tmp/honey_diff2.json")
-    parser.add_argument("--unet", default="honey/checkpoints/diffusion_last.pt", help="empty string starts from random weights")
+    parser.add_argument("--config", default="/tmp/genyx_diff2.json")
+    parser.add_argument("--unet", default="genyx/checkpoints/diffusion_last.pt", help="empty string starts from random weights")
     parser.add_argument("--classes", type=int, default=4)
     parser.add_argument("--steps", type=int, default=400)
     parser.add_argument("--lr", type=float, default=2e-4)
@@ -51,9 +51,9 @@ def main() -> None:
     vae, unet = build_models(cfg, device)
     if args.unet and Path(args.unet).exists():
         step = load_checkpoint(args.unet, unet)
-        print(f"[honey] started from checkpoint at step {step}")
+        print(f"[genyx] started from checkpoint at step {step}")
     else:
-        print("[honey] starting from random weights")
+        print("[genyx] starting from random weights")
 
     text_encoder = TextEncoder(
         model_dir=cfg.text_encoder_dir, model_name=cfg.text_encoder, device=device
@@ -67,7 +67,7 @@ def main() -> None:
     picked: list[int] = []
     seen: set[str] = set()
     for index, (path, _) in enumerate(dataset.samples):
-        from honey.data.captions import action_name
+        from genyx.data.captions import action_name
 
         key = action_name(path)
         if key in seen:
@@ -79,7 +79,7 @@ def main() -> None:
 
     items = [dataset[i] for i in picked]
     captions = [dataset.samples[i][1] for i in picked]
-    print(f"[honey] overfitting {len(items)} clips:")
+    print(f"[genyx] overfitting {len(items)} clips:")
     for caption in captions:
         print(f"    {caption}")
 
@@ -103,7 +103,7 @@ def main() -> None:
         torch.nn.utils.clip_grad_norm_(unet.parameters(), 1.0)
         optimiser.step()
         if step % 50 == 0 or step == 1:
-            print(f"[honey] step {step}/{args.steps} loss={loss.item():.5f}", flush=True)
+            print(f"[genyx] step {step}/{args.steps} loss={loss.item():.5f}", flush=True)
 
     unet.eval()
     with torch.no_grad():
@@ -119,7 +119,7 @@ def main() -> None:
             seed=args.seed,
         )
     print(
-        f"[honey] retrieval top1={result['top1']}/{result['clips']} "
+        f"[genyx] retrieval top1={result['top1']}/{result['clips']} "
         f"(chance {result['chance']:.2f}) mean_rank={result['mean_rank']:.2f}"
     )
 

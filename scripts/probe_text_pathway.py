@@ -12,16 +12,16 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from honey.config import Config  # noqa: E402
-from honey.models.text_encoder import TextEncoder  # noqa: E402
-from honey.train_diffusion import build_models  # noqa: E402
-from honey.train_utils import load_checkpoint  # noqa: E402
+from genyx.config import Config  # noqa: E402
+from genyx.models.text_encoder import TextEncoder  # noqa: E402
+from genyx.train_diffusion import build_models  # noqa: E402
+from genyx.train_utils import load_checkpoint  # noqa: E402
 
-cfg = Config.load("/tmp/honey_diff2.json")
+cfg = Config.load("/tmp/genyx_diff2.json")
 device = torch.device("cpu")
 
 vae, unet = build_models(cfg, device)
-step = load_checkpoint("honey/checkpoints/diffusion_last.pt", unet)
+step = load_checkpoint("genyx/checkpoints/diffusion_last.pt", unet)
 print(f"checkpoint step {step}")
 
 te = TextEncoder(

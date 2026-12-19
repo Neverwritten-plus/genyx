@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from honey.data.ucf101_paraphrases import UCF101_PARAPHRASES
+from genyx.data.ucf101_paraphrases import UCF101_PARAPHRASES
 
 #: The word that has to appear in every paraphrase of a class, so that a
 #: caption always names the action it is paired with.
