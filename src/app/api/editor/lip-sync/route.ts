@@ -4,12 +4,13 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { findServerRoot } from "@/lib/server-root";
+import { withBrandHeaders } from "@/lib/brand-headers";
 
 export const runtime = "nodejs";
 export const maxDuration = 600;
 
 const PROJECT_ROOT = findServerRoot();
-const PYTHON = process.env.HONEY_PYTHON || "python3.11";
+const PYTHON = process.env.GENYX_PYTHON || process.env.HONEY_PYTHON || "python3.11";
 const MAX_BYTES = 48 * 1024 * 1024;
 
 type LipReport = {
@@ -119,7 +120,7 @@ export async function POST(request: Request) {
     const buffer = await readFile(outPath);
     return new Response(new Uint8Array(buffer), {
       status: 200,
-      headers: {
+      headers: withBrandHeaders({
         "Content-Type": "video/mp4",
         "Content-Length": String(buffer.byteLength),
         "Cache-Control": "no-store",
@@ -127,7 +128,7 @@ export async function POST(request: Request) {
         "X-Honey-Speech": String(report.speech_seconds ?? 0),
         "X-Honey-Moved-Frames": String(report.moved_frames ?? 0),
         "X-Honey-Frames": String(report.frames ?? 0),
-      },
+      }),
     });
   } catch (error) {
     const message =

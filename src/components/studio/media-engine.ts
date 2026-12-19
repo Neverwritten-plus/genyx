@@ -102,7 +102,7 @@ export function useMediaEngine(
 
     if (!hostRef.current) {
       const host = document.createElement("div");
-      host.dataset.honeyMediaHost = "true";
+      host.dataset.genyxMediaHost = "true";
       host.style.cssText =
         "position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;pointer-events:none;";
       document.body.appendChild(host);

@@ -65,14 +65,14 @@ function SliderField({
         step={step}
         value={[value]}
         onValueChange={([next]) => onChange(next)}
-        className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#22d3ee]"
+        className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#3764db]"
       />
     </Row>
   );
 }
 
 const inputClass =
-  "w-full rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 text-[11px] text-white placeholder:text-white/25 outline-none transition focus:border-[#22d3ee]/70";
+  "w-full rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 text-[11px] text-white placeholder:text-white/25 outline-none transition focus:border-[#3764db]/70";
 
 function Section({
   title,
@@ -161,7 +161,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
               className={cn(
                 "h-8 flex-1 rounded-lg border text-[11px] transition",
                 clip.bold
-                  ? "border-[#22d3ee]/70 bg-[#22d3ee]/10 text-white"
+                  ? "border-[#3764db]/70 bg-[#3764db]/10 text-white"
                   : "border-white/10 bg-white/[0.03] text-white/60",
               )}
             >
@@ -223,7 +223,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
                 className={cn(
                   "flex-1 rounded-lg border px-2 py-1.5 text-[11px] capitalize transition",
                   clip.fit === fit
-                    ? "border-[#22d3ee]/70 bg-[#22d3ee]/10 text-white"
+                    ? "border-[#3764db]/70 bg-[#3764db]/10 text-white"
                     : "border-white/10 bg-white/[0.03] text-white/60",
                 )}
               >
@@ -251,7 +251,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
                   onValueChange={([value]) =>
                     set({ crop: { ...clip.crop, [edge]: value } })
                   }
-                  className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#22d3ee]"
+                  className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#3764db]"
                 />
               </Row>
             ))}
@@ -286,7 +286,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
               className={cn(
                 "rounded-lg border px-2 py-1.5 text-left text-[11px] transition",
                 clip.animation === animation.value
-                  ? "border-[#22d3ee]/70 bg-[#22d3ee]/10 text-white"
+                  ? "border-[#3764db]/70 bg-[#3764db]/10 text-white"
                   : "border-white/10 bg-white/[0.03] text-white/60",
               )}
             >
@@ -405,7 +405,7 @@ function ProjectInspector() {
               className={cn(
                 "rounded-lg border px-2 py-1.5 text-left transition",
                 aspect === key
-                  ? "border-[#22d3ee]/70 bg-[#22d3ee]/10 text-white"
+                  ? "border-[#3764db]/70 bg-[#3764db]/10 text-white"
                   : "border-white/10 bg-white/[0.03] text-white/60",
               )}
             >
@@ -443,7 +443,7 @@ export function Inspector() {
   const { selected } = useStudio();
 
   return (
-    <aside className="flex w-[290px] shrink-0 flex-col border-l border-white/10 bg-[#101015]">
+    <aside className="flex w-[290px] shrink-0 flex-col border-l border-white/10 bg-[#14182a]">
       <div className="border-b border-white/10 px-4 py-3">
         <h2 className="text-sm font-semibold text-white">Properties</h2>
         <p className="text-[11px] text-white/40">

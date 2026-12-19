@@ -67,7 +67,7 @@ function TopBar({
   };
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-white/10 bg-[#0e0e13] px-3">
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-white/10 bg-[#14182a] px-3">
       {onExit && (
         <Button
           variant="ghost"
@@ -83,12 +83,12 @@ function TopBar({
       <div className="flex items-center gap-2">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/honey-mark.png"
-          alt="HONEY"
+          src="/brand/genyx-mark.png"
+          alt="GENYX"
           className="size-7 rounded-lg ring-1 ring-white/10"
         />
         <span className="text-sm font-semibold tracking-tight text-white">
-          HONEY Studio
+          GENYX Studio
         </span>
       </div>
 
@@ -154,7 +154,7 @@ function TopBar({
         <Button
           onClick={onExport}
           disabled={!canExport || exporting}
-          className="h-8 rounded-full bg-[#22d3ee] px-4 text-[11px] font-semibold text-black hover:bg-[#22d3ee]/90"
+          className="h-8 rounded-full bg-[#3764db] px-4 text-[11px] font-semibold text-white hover:bg-[#2e6be5]"
         >
           {exporting ? (
             <Loader2 className="size-3.5 animate-spin" />
@@ -197,7 +197,7 @@ function Rail() {
             )}
           >
             <Icon
-              className={cn("size-5", active && "text-[#22d3ee]")}
+              className={cn("size-5", active && "text-[#3764db]")}
               aria-hidden
             />
             {entry.label}
@@ -225,7 +225,7 @@ function ExportOverlay({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">
       <div className="w-full max-w-md space-y-4 rounded-2xl border border-white/10 bg-[#12121a] p-5 text-white shadow-2xl">
         <div className="flex items-center gap-2">
-          <Sparkles className="size-4 text-[#22d3ee]" />
+          <Sparkles className="size-4 text-[#3764db]" />
           <h2 className="text-sm font-semibold">Export</h2>
         </div>
 
@@ -233,7 +233,7 @@ function ExportOverlay({
           <>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="h-full rounded-full bg-[#22d3ee] transition-[width]"
+                className="h-full rounded-full bg-[#3764db] transition-[width]"
                 style={{ width: `${Math.round(progress * 100)}%` }}
               />
             </div>
@@ -251,9 +251,9 @@ function ExportOverlay({
             <div className="flex items-center gap-2">
               <Button
                 asChild
-                className="h-9 flex-1 bg-[#22d3ee] text-black hover:bg-[#22d3ee]/90"
+                className="h-9 flex-1 bg-[#3764db] text-white hover:bg-[#2e6be5]"
               >
-                <a href={url} download="honey-studio.webm">
+                <a href={url} download="genyx-studio.webm">
                   <Download className="size-4" />
                   Download
                 </a>
@@ -485,7 +485,7 @@ function StudioShell({ onExit }: { onExit?: () => void }) {
   const clipCount = clips.length;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#0b0b0f] text-white">
+    <div className="flex h-screen flex-col overflow-hidden bg-[#090b18] text-white">
       <TopBar
         onExit={onExit}
         onExport={() => void exportVideo()}

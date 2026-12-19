@@ -1,5 +1,5 @@
-import { HoneyHome } from "@/components/honey-home";
+import { GenyxHome } from "@/components/genyx-home";
 
 export default function Home() {
-  return <HoneyHome />;
+  return <GenyxHome />;
 }

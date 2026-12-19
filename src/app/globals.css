@@ -44,6 +44,15 @@
   --color-aurora-2: var(--aurora-2);
   --color-aurora-3: var(--aurora-3);
   --color-aurora-4: var(--aurora-4);
+  --color-brand-teal: var(--brand-teal);
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-violet: var(--brand-violet);
+  --color-brand-sapphire: var(--brand-sapphire);
+  --color-brand-electric: var(--brand-electric);
+  --color-brand-ocean: var(--brand-ocean);
+  --color-brand-royal: var(--brand-royal);
+  --color-brand-core: var(--brand-core);
+  --color-brand-vision: var(--brand-vision);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -53,115 +62,147 @@
 }
 
 /* ------------------------------------------------------------------
-   Aurora Glass.
+   GENYX design tokens.
 
-   A living, luminous canvas: soft aurora light drifts behind frosted
-   panels. The surfaces are translucent glass, not paint, so the light
-   moves through the interface as the page scrolls. Dark is the hero;
-   light is the same idea at midday.
+   One semantic layer, two themes, full parity. Every colour the
+   interface uses is named here — the components never reach for a
+   literal hex value, so the brand can move without touching the UI.
+
+   Palette:
+     Cosmic Teal      #008FBA
+     Intelligence Blue #3764DB
+     Genesis Violet   #8C45CF
+   Supporting:
+     Deep sapphire  #5135CA   Electric blue #2E6BE5
+     Ocean teal     #009DB5   Royal violet  #6338E0
+
+   Dark theme (hero):
+     background #090B18   surface #14182A
+     text      #F1F5FF   secondary #A5AFC5
+   Light theme:
+     background #F6F8FC   surface #FFFFFF
+     text      #101828   secondary #475569
    ------------------------------------------------------------------ */
 
 :root {
   --radius: 0.9rem;
 
-  --background: oklch(0.975 0.008 80);
-  --foreground: oklch(0.22 0.03 70);
+  /* Brand scale — identical in both themes so logos and marks never shift. */
+  --brand-teal: #008fba;
+  --brand-blue: #3764db;
+  --brand-violet: #8c45cf;
+  --brand-sapphire: #5135ca;
+  --brand-electric: #2e6be5;
+  --brand-ocean: #009db5;
+  --brand-royal: #6338e0;
 
-  --card: oklch(1 0 0 / 62%);
-  --card-foreground: oklch(0.22 0.03 70);
-  --popover: oklch(1 0 0 / 92%);
-  --popover-foreground: oklch(0.22 0.03 70);
+  /* Model accents: GENYX Core (violet) and GENYX Vision (teal/sapphire). */
+  --brand-core: var(--brand-violet);
+  --brand-vision: var(--brand-teal);
 
-  --primary: oklch(0.72 0.17 68);
-  --primary-foreground: oklch(0.2 0.04 60);
-  --secondary: oklch(0.96 0.02 80 / 70%);
-  --secondary-foreground: oklch(0.32 0.04 70);
-  --muted: oklch(0.955 0.015 80 / 70%);
-  --muted-foreground: oklch(0.5 0.03 70);
-  --accent: oklch(0.94 0.05 75 / 80%);
-  --accent-foreground: oklch(0.4 0.11 65);
-  --destructive: oklch(0.58 0.24 27);
-  --border: oklch(0.4 0.04 70 / 12%);
-  --input: oklch(1 0 0 / 55%);
-  --ring: oklch(0.72 0.15 70);
+  /* Light theme surfaces. */
+  --background: #f6f8fc;
+  --foreground: #101828;
 
-  --chart-1: oklch(0.74 0.17 70);
-  --chart-2: oklch(0.72 0.14 220);
-  --chart-3: oklch(0.66 0.16 175);
-  --chart-4: oklch(0.6 0.22 300);
-  --chart-5: oklch(0.62 0.2 20);
+  --card: #ffffff;
+  --card-foreground: #101828;
+  --popover: #ffffff;
+  --popover-foreground: #101828;
 
-  --sidebar: oklch(1 0 0 / 55%);
-  --sidebar-foreground: oklch(0.28 0.03 70);
-  --sidebar-primary: oklch(0.72 0.17 68);
-  --sidebar-primary-foreground: oklch(0.2 0.04 60);
-  --sidebar-accent: oklch(0.94 0.05 75 / 80%);
-  --sidebar-accent-foreground: oklch(0.42 0.11 65);
-  --sidebar-border: oklch(0.4 0.04 70 / 12%);
-  --sidebar-ring: oklch(0.72 0.15 70);
+  --primary: #3764db;
+  --primary-foreground: #f1f5ff;
+  --secondary: #eef2fb;
+  --secondary-foreground: #1d2939;
+  --muted: #f2f5fb;
+  --muted-foreground: #475569;
+  --accent: #e8eefc;
+  --accent-foreground: #2e6be5;
+  --destructive: #d92d20;
+  --border: #e4e9f2;
+  --input: #ffffff;
+  --ring: #3764db;
 
-  --glass: oklch(1 0 0 / 58%);
-  --glass-strong: oklch(1 0 0 / 74%);
-  --glass-border: oklch(1 0 0 / 70%);
-  --glass-highlight: oklch(1 0 0 / 85%);
-  --glass-shadow: 0 10px 40px -18px oklch(0.35 0.08 70 / 0.35);
+  --chart-1: #3764db;
+  --chart-2: #008fba;
+  --chart-3: #8c45cf;
+  --chart-4: #2e6be5;
+  --chart-5: #009db5;
+
+  --sidebar: #ffffff;
+  --sidebar-foreground: #1d2939;
+  --sidebar-primary: #3764db;
+  --sidebar-primary-foreground: #f1f5ff;
+  --sidebar-accent: #e8eefc;
+  --sidebar-accent-foreground: #2e6be5;
+  --sidebar-border: #e4e9f2;
+  --sidebar-ring: #3764db;
+
+  /* Glass surfaces (light). */
+  --glass: rgb(255 255 255 / 72%);
+  --glass-strong: rgb(255 255 255 / 88%);
+  --glass-border: rgb(255 255 255 / 78%);
+  --glass-highlight: rgb(255 255 255 / 92%);
+  --glass-shadow: 0 10px 40px -18px rgb(16 24 40 / 0.18);
   --glass-blur: 20px;
 
-  --aurora-1: oklch(0.87 0.14 78);
-  --aurora-2: oklch(0.83 0.13 62);
-  --aurora-3: oklch(0.84 0.11 220);
-  --aurora-4: oklch(0.88 0.09 95);
-  --aurora-opacity: 0.55;
+  /* Orbital backdrop. */
+  --aurora-1: #008fba;
+  --aurora-2: #3764db;
+  --aurora-3: #8c45cf;
+  --aurora-4: #009db5;
+  --aurora-opacity: 0.4;
 }
 
 .dark {
-  --background: oklch(0.14 0.018 70);
-  --foreground: oklch(0.97 0.008 85);
+  --background: #090b18;
+  --foreground: #f1f5ff;
 
-  --card: oklch(1 0 0 / 5%);
-  --card-foreground: oklch(0.97 0.008 85);
-  --popover: oklch(0.18 0.02 70 / 92%);
-  --popover-foreground: oklch(0.97 0.008 85);
+  --card: #14182a;
+  --card-foreground: #f1f5ff;
+  --popover: #14182a;
+  --popover-foreground: #f1f5ff;
 
-  --primary: oklch(0.8 0.16 78);
-  --primary-foreground: oklch(0.17 0.04 60);
-  --secondary: oklch(1 0 0 / 7%);
-  --secondary-foreground: oklch(0.95 0.008 85);
-  --muted: oklch(1 0 0 / 6%);
-  --muted-foreground: oklch(0.74 0.025 80);
-  --accent: oklch(1 0 0 / 10%);
-  --accent-foreground: oklch(0.96 0.03 80);
-  --destructive: oklch(0.7 0.19 22);
-  --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 8%);
-  --ring: oklch(0.78 0.15 78);
+  --primary: #3764db;
+  --primary-foreground: #f1f5ff;
+  --secondary: rgb(255 255 255 / 8%);
+  --secondary-foreground: #f1f5ff;
+  --muted: rgb(255 255 255 / 6%);
+  --muted-foreground: #a5afc5;
+  --accent: rgb(255 255 255 / 10%);
+  --accent-foreground: #f1f5ff;
+  --destructive: #f97066;
+  --border: rgb(255 255 255 / 12%);
+  --input: rgb(255 255 255 / 8%);
+  --ring: #2e6be5;
 
-  --chart-1: oklch(0.8 0.16 78);
-  --chart-2: oklch(0.74 0.13 220);
-  --chart-3: oklch(0.72 0.15 175);
-  --chart-4: oklch(0.7 0.2 300);
-  --chart-5: oklch(0.7 0.19 20);
+  --chart-1: #3764db;
+  --chart-2: #009db5;
+  --chart-3: #8c45cf;
+  --chart-4: #2e6be5;
+  --chart-5: #6338e0;
 
-  --sidebar: oklch(1 0 0 / 4%);
-  --sidebar-foreground: oklch(0.95 0.008 85);
-  --sidebar-primary: oklch(0.8 0.16 78);
-  --sidebar-primary-foreground: oklch(0.17 0.04 60);
-  --sidebar-accent: oklch(1 0 0 / 10%);
-  --sidebar-accent-foreground: oklch(0.96 0.03 80);
-  --sidebar-border: oklch(1 0 0 / 12%);
-  --sidebar-ring: oklch(0.78 0.15 78);
+  --sidebar: #14182a;
+  --sidebar-foreground: #f1f5ff;
+  --sidebar-primary: #3764db;
+  --sidebar-primary-foreground: #f1f5ff;
+  --sidebar-accent: rgb(255 255 255 / 10%);
+  --sidebar-accent-foreground: #f1f5ff;
+  --sidebar-border: rgb(255 255 255 / 12%);
+  --sidebar-ring: #2e6be5;
 
-  --glass: oklch(1 0 0 / 6%);
-  --glass-strong: oklch(1 0 0 / 10%);
-  --glass-border: oklch(1 0 0 / 12%);
-  --glass-highlight: oklch(1 0 0 / 16%);
-  --glass-shadow: 0 16px 50px -20px oklch(0 0 0 / 0.7);
+  /* Glass surfaces (dark). */
+  --glass: rgb(255 255 255 / 6%);
+  --glass-strong: rgb(255 255 255 / 10%);
+  --glass-border: rgb(255 255 255 / 12%);
+  --glass-highlight: rgb(255 255 255 / 16%);
+  --glass-shadow: 0 16px 50px -20px rgb(0 0 0 / 0.7);
   --glass-blur: 22px;
 
-  --aurora-1: oklch(0.74 0.18 78);
-  --aurora-2: oklch(0.68 0.17 62);
-  --aurora-3: oklch(0.62 0.16 220);
-  --aurora-4: oklch(0.66 0.13 95);
+  /* Orbital backdrop, deeper and more saturated. */
+  --aurora-1: #009db5;
+  --aurora-2: #3764db;
+  --aurora-3: #8c45cf;
+  --aurora-4: #6338e0;
   --aurora-opacity: 0.5;
 }
 
@@ -176,10 +217,18 @@
   html {
     scroll-behavior: smooth;
   }
+  ::selection {
+    background: color-mix(in srgb, var(--brand-blue) 32%, transparent);
+  }
 }
 
 /* ------------------------------------------------------------------
    The living backdrop.
+
+   Soft orbital light drifts behind frosted panels. The surfaces are
+   translucent glass, not paint, so the light moves through the
+   interface as the page scrolls. Dark is the hero; light is the same
+   idea at midday.
    ------------------------------------------------------------------ */
 
 @layer utilities {
@@ -277,7 +326,7 @@
     -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(170%);
     box-shadow:
       inset 0 1px 0 0 var(--glass-highlight),
-      0 20px 60px -24px oklch(0 0 0 / 0.55);
+      0 20px 60px -24px rgb(0 0 0 / 0.45);
   }
 
   .surface-soft {
@@ -294,7 +343,7 @@
     -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(170%);
     box-shadow:
       inset 0 1px 0 0 var(--glass-highlight),
-      0 24px 70px -28px oklch(0 0 0 / 0.6);
+      0 24px 70px -28px rgb(0 0 0 / 0.5);
   }
 
   .glass-tabbar {
@@ -305,17 +354,17 @@
     box-shadow: inset 0 1px 0 0 var(--glass-highlight);
   }
 
-  /* The video stage: always dark, lit from within by the aurora. */
+  /* The video stage: always dark, lit from within by the orbital light. */
   .stage {
     position: relative;
     background:
-      radial-gradient(130% 120% at 50% -10%, color-mix(in oklch, var(--aurora-2) 30%, transparent), transparent 62%),
-      radial-gradient(100% 100% at 100% 110%, color-mix(in oklch, var(--aurora-3) 24%, transparent), transparent 60%),
-      oklch(0.12 0.02 70);
+      radial-gradient(130% 120% at 50% -10%, color-mix(in srgb, var(--aurora-2) 34%, transparent), transparent 62%),
+      radial-gradient(100% 100% at 100% 110%, color-mix(in srgb, var(--aurora-3) 26%, transparent), transparent 60%),
+      #090b18;
     border: 1px solid var(--glass-border);
     box-shadow:
-      inset 0 1px 0 0 oklch(1 0 0 / 0.08),
-      0 30px 80px -40px oklch(0 0 0 / 0.8);
+      inset 0 1px 0 0 rgb(255 255 255 / 0.08),
+      0 30px 80px -40px rgb(0 0 0 / 0.8);
   }
 
   /* ------------------------------------------------------------------
@@ -355,7 +404,7 @@
     -webkit-backdrop-filter: blur(14px);
     box-shadow:
       inset 0 1px 0 0 var(--glass-highlight),
-      0 10px 30px -14px oklch(0 0 0 / 0.5);
+      0 10px 30px -14px rgb(0 0 0 / 0.5);
   }
 
   .chip {
@@ -379,24 +428,24 @@
   }
 
   .chip:hover {
-    border-color: color-mix(in oklch, var(--primary) 45%, var(--glass-border));
+    border-color: color-mix(in srgb, var(--primary) 45%, var(--glass-border));
     color: var(--foreground);
     transform: translateY(-1px);
   }
 
   .chip-active {
-    border-color: color-mix(in oklch, var(--primary) 55%, var(--glass-border));
-    background: color-mix(in oklch, var(--primary) 16%, var(--glass));
-    color: color-mix(in oklch, var(--primary) 80%, var(--foreground));
+    border-color: color-mix(in srgb, var(--primary) 55%, var(--glass-border));
+    background: color-mix(in srgb, var(--primary) 16%, var(--glass));
+    color: color-mix(in srgb, var(--primary) 80%, var(--foreground));
   }
 
   .text-gradient {
     background-image: linear-gradient(
       100deg,
       var(--foreground) 0%,
-      color-mix(in oklch, var(--aurora-1) 70%, var(--foreground)) 45%,
-      color-mix(in oklch, var(--aurora-2) 75%, var(--foreground)) 80%,
-      color-mix(in oklch, var(--aurora-3) 70%, var(--foreground)) 100%
+      color-mix(in srgb, var(--brand-teal) 70%, var(--foreground)) 40%,
+      color-mix(in srgb, var(--brand-blue) 75%, var(--foreground)) 72%,
+      color-mix(in srgb, var(--brand-violet) 70%, var(--foreground)) 100%
     );
     background-clip: text;
     -webkit-background-clip: text;
@@ -404,7 +453,7 @@
   }
 
   /* ------------------------------------------------------------------
-     Motion.
+     Motion — restrained and orbital.
      ------------------------------------------------------------------ */
 
   .animate-rise {
@@ -418,6 +467,11 @@
 
   .animate-float {
     animation: float 6s ease-in-out infinite;
+  }
+
+  .animate-orbit {
+    animation: orbit 18s linear infinite;
+    transform-origin: center;
   }
 }
 
@@ -448,6 +502,15 @@
   }
   50% {
     transform: translateY(-6px);
+  }
+}
+
+@keyframes orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -485,6 +548,7 @@
   .animate-rise,
   .animate-shimmer,
   .animate-float,
+  .animate-orbit,
   .aurora-blob {
     animation: none !important;
   }

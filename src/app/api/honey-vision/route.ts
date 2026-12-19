@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { readFile, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { findServerRoot } from "@/lib/server-root";
+import { withBrandHeaders } from "@/lib/brand-headers";
 
 export const runtime = "nodejs";
 export const maxDuration = 900;
@@ -14,9 +15,9 @@ const OUTPUT_DIR = path.join(PROJECT_ROOT, "honey_vision", "outputs");
 const MAX_IMAGE_CHARS = 7_000_000;
 
 /**
- * Runs the HONEY Vision sampler and streams the resulting video back.
+ * Runs the GENYX Vision sampler and streams the resulting video back.
  *
- * HONEY Vision wraps a pretrained open-weight video foundation (Wan2.1 by
+ * GENYX Vision wraps a pretrained open-weight video foundation (Wan2.1 by
  * default). The Python side owns the model paths, the offload strategy and
  * the licence reporting.
  */
@@ -120,7 +121,7 @@ export async function POST(request: Request) {
       headers["X-Honey-Seconds"] = seconds.toFixed(1);
     }
 
-    return new Response(new Uint8Array(buffer), { status: 200, headers });
+    return new Response(new Uint8Array(buffer), { status: 200, headers: withBrandHeaders(headers) });
   } catch {
     return NextResponse.json(
       { error: "The sampler did not produce a readable video file." },

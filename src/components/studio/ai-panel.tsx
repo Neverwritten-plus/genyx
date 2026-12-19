@@ -51,7 +51,7 @@ function Field({
 }
 
 const inputClass =
-  "w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-white/25 outline-none transition focus:border-[#22d3ee]/70 focus:ring-1 focus:ring-[#22d3ee]/40";
+  "w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-white/25 outline-none transition focus:border-[#3764db]/70 focus:ring-1 focus:ring-[#3764db]/40";
 
 /* ------------------------------------------------------------------ */
 /* Text to video                                                       */
@@ -99,7 +99,7 @@ function VideoTool({
         height: size.height,
         onStage: setStage,
       });
-      const asset = await assetFromBlob(blob, "honey-ai.mp4", "video");
+      const asset = await assetFromBlob(blob, "genyx-ai.mp4", "video");
       addAsset(asset);
       addAssetToTimeline(asset);
       toast.success("Clip generated and added to the timeline");
@@ -159,7 +159,7 @@ function VideoTool({
               max={60}
               step={1}
               onValueChange={([value]) => setSteps(value)}
-              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#22d3ee]"
+              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#3764db]"
             />
             <span className="w-6 shrink-0 text-right font-mono text-[11px] tabular-nums text-white/70">
               {steps}
@@ -174,7 +174,7 @@ function VideoTool({
               max={12}
               step={0.5}
               onValueChange={([value]) => setGuidance(value)}
-              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#22d3ee]"
+              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#3764db]"
             />
             <span className="w-6 shrink-0 text-right font-mono text-[11px] tabular-nums text-white/70">
               {guidance.toFixed(1)}
@@ -211,7 +211,7 @@ function VideoTool({
           onClick={() => setUseWorker((current) => !current)}
           className={cn(
             "ml-auto relative h-5 w-9 rounded-full transition",
-            useWorker ? "bg-[#22d3ee]" : "bg-white/15",
+            useWorker ? "bg-[#3764db]" : "bg-white/15",
           )}
           aria-pressed={useWorker}
           aria-label="Use the remote worker"
@@ -242,7 +242,7 @@ function VideoTool({
       <Button
         onClick={() => void run()}
         disabled={busy}
-        className="h-10 w-full bg-[#22d3ee] text-black hover:bg-[#22d3ee]/90"
+        className="h-10 w-full bg-[#3764db] text-white hover:bg-[#2e6be5]"
       >
         {busy ? (
           <Loader2 className="size-4 animate-spin" />
@@ -279,7 +279,7 @@ async function generateClip({
   onStage: (stage: string) => void;
 }): Promise<Blob> {
   if (!useWorker) {
-    const response = await fetch("/api/honey-vision", {
+    const response = await fetch("/api/genyx-vision", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -305,7 +305,7 @@ async function generateClip({
     throw new Error("Paste the worker URL first.");
   }
 
-  const submitted = await fetch("/api/honey-vision/colab", {
+  const submitted = await fetch("/api/genyx-vision/colab", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -331,7 +331,7 @@ async function generateClip({
   for (let attempt = 0; attempt < 180; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 3000));
     const statusResponse = await fetch(
-      `/api/honey-vision/colab?url=${encodeURIComponent(url)}&job=${encodeURIComponent(jobId)}`,
+      `/api/genyx-vision/colab?url=${encodeURIComponent(url)}&job=${encodeURIComponent(jobId)}`,
       { cache: "no-store" },
     );
     const statusData = (await statusResponse.json().catch(() => null)) as {
@@ -349,7 +349,7 @@ async function generateClip({
     if (statusData?.status === "completed") {
       onStage("Fetching the clip…");
       const clipResponse = await fetch(
-        `/api/honey-vision/colab?url=${encodeURIComponent(url)}&job=${encodeURIComponent(jobId)}&clip=1`,
+        `/api/genyx-vision/colab?url=${encodeURIComponent(url)}&job=${encodeURIComponent(jobId)}&clip=1`,
         { cache: "no-store" },
       );
       if (!clipResponse.ok) {
@@ -439,7 +439,7 @@ function CaptionsTool() {
               className={cn(
                 "flex-1 rounded-lg border px-2 py-1.5 text-[11px] capitalize transition",
                 place === option
-                  ? "border-[#22d3ee]/70 bg-[#22d3ee]/10 text-white"
+                  ? "border-[#3764db]/70 bg-[#3764db]/10 text-white"
                   : "border-white/10 bg-white/[0.03] text-white/60",
               )}
             >
@@ -458,7 +458,7 @@ function CaptionsTool() {
               max={0.12}
               step={0.002}
               onValueChange={([value]) => setSize(value)}
-              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#22d3ee]"
+              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#3764db]"
             />
             <span className="w-8 shrink-0 text-right font-mono text-[11px] tabular-nums text-white/70">
               {size.toFixed(3)}
@@ -479,7 +479,7 @@ function CaptionsTool() {
               className={cn(
                 "h-8 flex-1 rounded-lg border text-[11px] transition",
                 bold
-                  ? "border-[#22d3ee]/70 bg-[#22d3ee]/10 text-white"
+                  ? "border-[#3764db]/70 bg-[#3764db]/10 text-white"
                   : "border-white/10 bg-white/[0.03] text-white/60",
               )}
             >
@@ -491,7 +491,7 @@ function CaptionsTool() {
 
       <Button
         onClick={apply}
-        className="h-10 w-full bg-[#22d3ee] text-black hover:bg-[#22d3ee]/90"
+        className="h-10 w-full bg-[#3764db] text-white hover:bg-[#2e6be5]"
       >
         <Captions className="size-4" />
         Add captions
@@ -561,7 +561,7 @@ function LipSyncTool() {
         throw new Error(payload?.error ?? "Lip sync failed.");
       }
       const blob = await response.blob();
-      const asset = await assetFromBlob(blob, "honey-lipsync.mp4", "video");
+      const asset = await assetFromBlob(blob, "genyx-lipsync.mp4", "video");
       addAsset(asset);
       addAssetToTimeline(asset);
       toast.success("Lip-synced clip added");
@@ -590,7 +590,7 @@ function LipSyncTool() {
           className={inputClass}
         >
           {videoClips.map((clip) => (
-            <option key={clip.id} value={clip.id} className="bg-[#15151b]">
+            <option key={clip.id} value={clip.id} className="bg-[#1b2038]">
               {clip.name}
             </option>
           ))}
@@ -603,7 +603,7 @@ function LipSyncTool() {
           className={inputClass}
         >
           {audioClips.map((clip) => (
-            <option key={clip.id} value={clip.id} className="bg-[#15151b]">
+            <option key={clip.id} value={clip.id} className="bg-[#1b2038]">
               {clip.name}
             </option>
           ))}
@@ -617,7 +617,7 @@ function LipSyncTool() {
             max={1}
             step={0.05}
             onValueChange={([value]) => setStrength(value)}
-            className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#22d3ee]"
+            className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#3764db]"
           />
           <span className="w-8 shrink-0 text-right font-mono text-[11px] tabular-nums text-white/70">
             {strength.toFixed(2)}
@@ -627,7 +627,7 @@ function LipSyncTool() {
       <Button
         onClick={() => void run()}
         disabled={busy}
-        className="h-10 w-full bg-[#22d3ee] text-black hover:bg-[#22d3ee]/90"
+        className="h-10 w-full bg-[#3764db] text-white hover:bg-[#2e6be5]"
       >
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Mic className="size-4" />}
         {busy ? "Syncing…" : "Sync lips"}
@@ -656,7 +656,7 @@ function WorkerTool({
     setBusy(true);
     try {
       const response = await fetch(
-        `/api/honey-vision/colab?url=${encodeURIComponent(workerUrl.trim())}`,
+        `/api/genyx-vision/colab?url=${encodeURIComponent(workerUrl.trim())}`,
         { cache: "no-store" },
       );
       const data = (await response.json().catch(() => null)) as {
@@ -666,7 +666,7 @@ function WorkerTool({
         error?: string;
       } | null;
       if (data?.reachable) {
-        const adapter = data.adapter ? ", with the HONEY adapter" : "";
+        const adapter = data.adapter ? ", with the GENYX adapter" : "";
         setState({
           ok: true,
           message: `Worker online${data.device ? ` on ${data.device}` : ""}${adapter}.`,
@@ -727,7 +727,7 @@ function WorkerTool({
 }
 
 /* ------------------------------------------------------------------ */
-/* HONEY Core                                                          */
+/* GENYX Core                                                          */
 /* ------------------------------------------------------------------ */
 
 function CoreTool() {
@@ -745,7 +745,7 @@ function CoreTool() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/honey/status")
+    fetch("/api/genyx/status")
       .then((response) => response.json())
       .then(
         (data: {
@@ -786,7 +786,7 @@ function CoreTool() {
     }
     setBusy(true);
     try {
-      const response = await fetch("/api/honey", {
+      const response = await fetch("/api/genyx", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt, steps, guidance, seed }),
@@ -798,10 +798,10 @@ function CoreTool() {
         throw new Error(payload?.error ?? `The sampler returned ${response.status}.`);
       }
       const blob = await response.blob();
-      const asset = await assetFromBlob(blob, "honey-core.mp4", "video");
+      const asset = await assetFromBlob(blob, "genyx-core.mp4", "video");
       addAsset(asset);
       addAssetToTimeline(asset);
-      toast.success("HONEY Core clip generated and added to the timeline");
+      toast.success("GENYX Core clip generated and added to the timeline");
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Generation failed.",
@@ -835,7 +835,7 @@ function CoreTool() {
               max={200}
               step={1}
               onValueChange={([value]) => setSteps(value)}
-              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#22d3ee]"
+              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#3764db]"
             />
             <span className="w-6 shrink-0 text-right font-mono text-[11px] tabular-nums text-white/70">
               {steps}
@@ -850,7 +850,7 @@ function CoreTool() {
               max={10}
               step={0.5}
               onValueChange={([value]) => setGuidance(value)}
-              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#22d3ee]"
+              className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#3764db]"
             />
             <span className="w-6 shrink-0 text-right font-mono text-[11px] tabular-nums text-white/70">
               {guidance.toFixed(1)}
@@ -876,8 +876,8 @@ function CoreTool() {
           </>
         ) : core.state === "error" ? (
           <>
-            <Dices className="size-3 shrink-0 text-amber-300" />
-            <span className="text-amber-200/80">{core.message}</span>
+            <Dices className="size-3 shrink-0 text-[#c4b5fd]" />
+            <span className="text-[#ddd6fe]/80">{core.message}</span>
           </>
         ) : core.diffusion ? (
           <>
@@ -887,9 +887,9 @@ function CoreTool() {
           </>
         ) : (
           <>
-            <span className="size-1.5 shrink-0 rounded-full bg-amber-300" />
+            <span className="size-1.5 shrink-0 rounded-full bg-[#c4b5fd]" />
             No diffusion checkpoint yet. Train it on Kaggle, then copy it into
-            honey/checkpoints.
+            genyx/checkpoints.
           </>
         )}
       </div>
@@ -897,14 +897,14 @@ function CoreTool() {
       <Button
         onClick={() => void run()}
         disabled={busy || !prompt.trim()}
-        className="h-9 w-full bg-[#22d3ee] text-black hover:bg-[#67e8f9]"
+        className="h-9 w-full bg-[#3764db] text-white hover:bg-[#008fba]"
       >
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Cpu className="size-4" />}
-        {busy ? "Sampling on the CPU…" : "Generate with HONEY Core"}
+        {busy ? "Sampling on the CPU…" : "Generate with GENYX Core"}
       </Button>
 
       <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[10px] leading-relaxed text-white/45">
-        HONEY Core is the model built from scratch in this repository: a 3D
+        GENYX Core is the model built from scratch in this repository: a 3D
         U-Net with a video VAE and classifier-free guidance. The current run
         trains on every UCF-101 action class with 5% of the clips held out, so
         the scores it reports describe videos it has never seen. It is small,

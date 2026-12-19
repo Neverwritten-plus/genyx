@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { homedir } from "node:os";
+import { withBrandHeaders } from "@/lib/brand-headers";
 
 export const runtime = "nodejs";
 export const maxDuration = 900;
@@ -25,7 +26,8 @@ const MAX_BYTES = 200 * 1024 * 1024;
 
 async function resolveUrl(candidate: string): Promise<string> {
   if (candidate) return candidate.trim();
-  if (process.env.HONEY_COLAB_URL) return process.env.HONEY_COLAB_URL.trim();
+  const colabUrl = process.env.GENYX_COLAB_URL || process.env.HONEY_COLAB_URL;
+  if (colabUrl) return colabUrl.trim();
   try {
     const raw = await readFile(CACHE_FILE, "utf8");
     return String((JSON.parse(raw) as { url?: string }).url ?? "").trim();
@@ -137,7 +139,7 @@ export async function GET(request: Request) {
       if (model) headers["X-Honey-Model"] = model;
       const effective = response.headers.get("X-Honey-Prompt");
       if (effective) headers["X-Honey-Prompt"] = effective;
-      return new Response(new Uint8Array(buffer), { status: 200, headers });
+      return new Response(new Uint8Array(buffer), { status: 200, headers: withBrandHeaders(headers) });
     }
 
     if (!response.ok) {

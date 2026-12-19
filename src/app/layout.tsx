@@ -18,23 +18,23 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "HONEY — AI Video Studio",
+  title: "GENYX Studio — Intelligence That Creates.",
   description:
-    "HONEY turns text and images into video. Run the HONEY model locally or HONEY Vision on an open-weight video foundation.",
+    "GENYX turns text and images into video. Run GENYX Core locally on CPU, or GENYX Vision on an open-weight video foundation.",
   icons: {
-    icon: "/honey-mark.png",
-    apple: "/honey-mark.png",
+    icon: "/brand/genyx-mark.png",
+    apple: "/brand/genyx-mark.png",
   },
   openGraph: {
-    title: "HONEY — AI Video Studio",
+    title: "GENYX Studio — Intelligence That Creates.",
     description:
-      "HONEY turns text and images into video. Run the HONEY model locally or HONEY Vision on an open-weight video foundation.",
-    images: [{ url: "/honey-og.png", width: 1200, height: 630 }],
+      "GENYX turns text and images into video. Run GENYX Core locally on CPU, or GENYX Vision on an open-weight video foundation.",
+    images: [{ url: "/brand/genyx-og.png", width: 1200, height: 630 }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "HONEY — AI Video Studio",
-    images: ["/honey-og.png"],
+    title: "GENYX Studio — Intelligence That Creates.",
+    images: ["/brand/genyx-og.png"],
   },
 };
 

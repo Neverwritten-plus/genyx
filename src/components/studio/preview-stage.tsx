@@ -166,7 +166,7 @@ export function PreviewStage({ engine }: { engine: MediaEngine }) {
   );
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col bg-[#0b0b0f]">
+    <section className="flex min-h-0 flex-1 flex-col bg-[#090b18]">
       <div
         ref={stageRef}
         className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_0%,rgba(120,90,255,0.16),transparent_60%)]"
@@ -261,7 +261,7 @@ export function PreviewStage({ engine }: { engine: MediaEngine }) {
                 aria-label="Loop the timeline"
               >
                 <Repeat
-                  className={cn("size-4", loop && "text-[#22d3ee]")}
+                  className={cn("size-4", loop && "text-[#3764db]")}
                 />
               </Button>
             </TooltipTrigger>

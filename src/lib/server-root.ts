@@ -1,4 +1,4 @@
-/** Where the HONEY python package lives on disk.
+/** Where the GENYX python package lives on disk.
  *
  * The Next app can be started from the repository that holds the package or
  * from a workspace that has it as a subdirectory, and the routes have to work
@@ -9,10 +9,13 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-/** The markers that identify the root of the HONEY repository. */
+/** The markers that identify the root of the GENYX repository. */
 const MARKERS = [
-  path.join("honey_vision", "runner.py"),
+  path.join("genyx", "runner.py"),
+  path.join("genyx_vision", "runner.py"),
+  // Legacy layout, still recognised so older checkouts keep working.
   path.join("honey", "runner.py"),
+  path.join("honey_vision", "runner.py"),
 ];
 
 /**

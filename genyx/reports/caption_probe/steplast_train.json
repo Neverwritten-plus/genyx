@@ -1,0 +1,56 @@
+{
+  "unet": "honey/checkpoints/diffusion_last.pt",
+  "data": "honey/data/extracted/UCF101_subset/train",
+  "clips": 10,
+  "timesteps": [
+    25,
+    50,
+    75,
+    100,
+    150
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "hits": 85,
+  "trials": 150,
+  "accuracy": 0.5666666666666667,
+  "chance": 0.1,
+  "mean_rank": 1.62,
+  "binomial_p": 2.84787779772753e-45,
+  "reads_the_caption": true,
+  "by_timestep": {
+    "25": {
+      "hits": 17,
+      "trials": 30,
+      "accuracy": 0.5666666666666667,
+      "mean_rank": 1.4666666666666668
+    },
+    "50": {
+      "hits": 19,
+      "trials": 30,
+      "accuracy": 0.6333333333333333,
+      "mean_rank": 1.4666666666666666
+    },
+    "75": {
+      "hits": 16,
+      "trials": 30,
+      "accuracy": 0.5333333333333333,
+      "mean_rank": 1.5333333333333334
+    },
+    "100": {
+      "hits": 19,
+      "trials": 30,
+      "accuracy": 0.6333333333333333,
+      "mean_rank": 1.5666666666666667
+    },
+    "150": {
+      "hits": 14,
+      "trials": 30,
+      "accuracy": 0.4666666666666667,
+      "mean_rank": 2.066666666666667
+    }
+  }
+}

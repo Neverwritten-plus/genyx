@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { findServerRoot } from "@/lib/server-root";
+import { withBrandHeaders } from "@/lib/brand-headers";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -11,7 +12,7 @@ const PROJECT_ROOT = findServerRoot();
 const OUTPUT_DIR = path.join(PROJECT_ROOT, "honey", "samples");
 
 /**
- * Runs the HONEY Python sampler and streams the resulting video back.
+ * Runs the GENYX Python sampler and streams the resulting video back.
  * The browser studio remains the fast path; this is the real model.
  */
 export async function POST(request: Request) {
@@ -145,7 +146,7 @@ export async function POST(request: Request) {
       headers["X-Honey-Lip-Sync"] = String(voice.lip_sync ?? "");
     }
 
-    return new Response(new Uint8Array(buffer), { status: 200, headers });
+    return new Response(new Uint8Array(buffer), { status: 200, headers: withBrandHeaders(headers) });
   } catch {
     return NextResponse.json(
       { error: "The sampler did not produce a readable video file." },
@@ -235,7 +236,7 @@ function runSampler({
       clearTimeout(timer);
       reject(
         new Error(
-          `Could not start the Python sampler (${error.message}). Is python3 with the HONEY dependencies installed?`,
+          `Could not start the Python sampler (${error.message}). Is python3 with the GENYX dependencies installed?`,
         ),
       );
     });

@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 const PROJECT_ROOT = findServerRoot();
 
 /**
- * Reports whether the trained HONEY checkpoints are available locally.
+ * Reports whether the trained GENYX checkpoints are available locally.
  * The Python side owns the checkpoint paths, so ask it rather than
  * duplicating that knowledge here.
  */

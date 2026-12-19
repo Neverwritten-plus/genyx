@@ -89,7 +89,7 @@ function LabeledSlider({
         step={step}
         value={[value]}
         onValueChange={([next]) => onChange(next)}
-        className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#22d3ee]"
+        className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-[#3764db]"
       />
     </div>
   );
@@ -184,12 +184,12 @@ function MediaPanel() {
         className={cn(
           "flex w-full flex-col items-center gap-1.5 rounded-2xl border border-dashed px-4 py-6 text-center transition",
           dragging
-            ? "border-[#22d3ee]/70 bg-[#22d3ee]/10"
+            ? "border-[#3764db]/70 bg-[#3764db]/10"
             : "border-white/15 bg-white/[0.03] hover:border-white/30",
         )}
       >
         {busy ? (
-          <Loader2 className="size-5 animate-spin text-[#22d3ee]" />
+          <Loader2 className="size-5 animate-spin text-[#3764db]" />
         ) : (
           <Upload className="size-5 text-white/60" />
         )}
@@ -231,7 +231,7 @@ function MediaPanel() {
                 <button
                   type="button"
                   onClick={() => addAssetToTimeline(asset)}
-                  className="ml-auto grid size-6 shrink-0 place-items-center rounded-md bg-white/10 text-white/80 transition hover:bg-[#22d3ee] hover:text-black"
+                  className="ml-auto grid size-6 shrink-0 place-items-center rounded-md bg-white/10 text-white/80 transition hover:bg-[#3764db] hover:text-white"
                   aria-label={`Add ${asset.name} to the timeline`}
                 >
                   <Plus className="size-3.5" />
@@ -280,7 +280,7 @@ function AudioPanel() {
         toast.error("This browser cannot render music. Use Chrome or Edge.");
         return;
       }
-      const file = new File([rendered.blob], `honey-${mood}.webm`, {
+      const file = new File([rendered.blob], `genyx-${mood}.webm`, {
         type: "audio/webm",
       });
       const asset = await assetFromFile(file);
@@ -316,13 +316,13 @@ function AudioPanel() {
               className={cn(
                 "rounded-xl border px-3 py-2 text-left transition",
                 mood === option.value
-                  ? "border-[#22d3ee]/70 bg-[#22d3ee]/10"
+                  ? "border-[#3764db]/70 bg-[#3764db]/10"
                   : "border-white/10 bg-white/[0.03] hover:border-white/25",
               )}
             >
               <span className="flex items-center gap-1.5 text-[11px] font-medium text-white/90">
                 {mood === option.value && (
-                  <Check className="size-3 text-[#22d3ee]" aria-hidden />
+                  <Check className="size-3 text-[#3764db]" aria-hidden />
                 )}
                 {option.label}
               </span>
@@ -335,7 +335,7 @@ function AudioPanel() {
         <Button
           onClick={() => void generate()}
           disabled={busy}
-          className="h-9 w-full bg-[#22d3ee] text-black hover:bg-[#22d3ee]/90"
+          className="h-9 w-full bg-[#3764db] text-white hover:bg-[#2e6be5]"
         >
           {busy ? (
             <Loader2 className="size-4 animate-spin" />
@@ -538,7 +538,7 @@ function EffectsPanel() {
               className={cn(
                 "rounded-xl border px-3 py-2 text-left transition",
                 selected.animation === animation.value
-                  ? "border-[#22d3ee]/70 bg-[#22d3ee]/10"
+                  ? "border-[#3764db]/70 bg-[#3764db]/10"
                   : "border-white/10 bg-white/[0.03] hover:border-white/25",
               )}
             >
@@ -642,7 +642,7 @@ const LOOKS: { key: string; label: string; filter: ClipFilter; swatch: string }[
       key: "cool",
       label: "Cool",
       filter: { brightness: 1.02, contrast: 1.08, saturation: 1.05, blur: 0 },
-      swatch: "linear-gradient(135deg,#38bdf8,#6366f1)",
+      swatch: "linear-gradient(135deg,#008fba,#3764db)",
     },
     {
       key: "mono",
@@ -678,7 +678,7 @@ const LOOKS: { key: string; label: string; filter: ClipFilter; swatch: string }[
       key: "punch",
       label: "Punch",
       filter: { brightness: 1.02, contrast: 1.32, saturation: 1.28, blur: 0 },
-      swatch: "linear-gradient(135deg,#22d3ee,#16a34a)",
+      swatch: "linear-gradient(135deg,#3764db,#009db5)",
     },
   ];
 
@@ -710,7 +710,7 @@ function FiltersPanel() {
             className={cn(
               "group relative overflow-hidden rounded-xl border transition",
               active?.key === look.key
-                ? "border-[#22d3ee] ring-1 ring-[#22d3ee]/60"
+                ? "border-[#3764db] ring-1 ring-[#3764db]/60"
                 : "border-white/10 hover:border-white/30",
             )}
           >
@@ -768,7 +768,7 @@ export function StudioPanel() {
   }, [tab]);
 
   return (
-    <aside className="flex w-[318px] shrink-0 flex-col border-r border-white/10 bg-[#101015]">
+    <aside className="flex w-[318px] shrink-0 flex-col border-r border-white/10 bg-[#14182a]">
       <div className="border-b border-white/10 px-4 py-3">
         <h2 className="text-sm font-semibold capitalize text-white">{tab}</h2>
         <p className="text-[11px] text-white/40">{hint}</p>

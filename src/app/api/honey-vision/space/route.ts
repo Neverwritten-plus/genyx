@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { readFile, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { findServerRoot } from "@/lib/server-root";
+import { withBrandHeaders } from "@/lib/brand-headers";
 
 export const runtime = "nodejs";
 export const maxDuration = 900;
@@ -16,7 +17,7 @@ const MAX_IMAGE_CHARS = 7_000_000;
 /**
  * Generates a clip on a free GPU Space.
  *
- * HONEY Vision needs a CUDA GPU. When the machine has none, the foundation
+ * GENYX Vision needs a CUDA GPU. When the machine has none, the foundation
  * model is still reachable: a Hugging Face ZeroGPU Space serves it over HTTP
  * and needs no account to be called. The clip this returns was produced on
  * that Space, and the response says so, because a clip that cannot say where
@@ -121,7 +122,7 @@ export async function POST(request: Request) {
       headers["X-Honey-Seconds"] = seconds.toFixed(1);
     }
 
-    return new Response(new Uint8Array(buffer), { status: 200, headers });
+    return new Response(new Uint8Array(buffer), { status: 200, headers: withBrandHeaders(headers) });
   } catch {
     return NextResponse.json(
       { error: "The Space did not produce a readable video file." },
@@ -248,7 +249,7 @@ function readableError(stderr: string, code: number | null): string {
     .pop();
 
   if (message) {
-    return message.replace(/^\[honey-vision\]\s*/, "");
+    return message.replace(/^\[(?:genyx|honey)-vision\]\s*/, "");
   }
   return `The free GPU run exited with code ${code}.`;
 }

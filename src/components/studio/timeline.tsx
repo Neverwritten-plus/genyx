@@ -251,7 +251,7 @@ export function Timeline() {
   );
 
   return (
-    <section className="flex h-[268px] shrink-0 flex-col border-t border-white/10 bg-[#0e0e13]">
+    <section className="flex h-[268px] shrink-0 flex-col border-t border-white/10 bg-[#14182a]">
       {/* Toolbar */}
       <div className="flex items-center gap-1 border-b border-white/10 px-3 py-1.5 text-white">
         <Tooltip>
@@ -339,7 +339,7 @@ export function Timeline() {
               onClick={toggleSnapping}
               className={cn(
                 "size-7 hover:bg-white/10",
-                snapping ? "text-[#22d3ee]" : "text-white/50",
+                snapping ? "text-[#3764db]" : "text-white/50",
               )}
               aria-label="Snap to the nearest cut"
             >
@@ -387,7 +387,7 @@ export function Timeline() {
           <div className="relative" style={{ width }}>
             {/* Ruler */}
             <div
-              className="sticky top-0 z-20 h-7 cursor-pointer border-b border-white/10 bg-[#0e0e13]"
+              className="sticky top-0 z-20 h-7 cursor-pointer border-b border-white/10 bg-[#14182a]"
               onPointerDown={seekFromPointer}
             >
               {ticks.map((tick) => (
@@ -426,13 +426,13 @@ export function Timeline() {
                         className={cn(
                           "group absolute flex cursor-grab items-center gap-1.5 overflow-hidden rounded-md border px-2 text-[11px] font-medium shadow-sm transition",
                           selected
-                            ? "border-[#22d3ee] ring-1 ring-[#22d3ee]/60"
+                            ? "border-[#3764db] ring-1 ring-[#3764db]/60"
                             : "border-white/15 hover:border-white/35",
                           clip.kind === "text"
-                            ? "bg-[#7c3aed]/70 text-white"
+                            ? "bg-[#8c45cf]/70 text-white"
                             : clip.kind === "audio"
-                              ? "bg-[#059669]/70 text-white"
-                              : "bg-[#0284c7]/70 text-white",
+                              ? "bg-[#3764db]/70 text-white"
+                              : "bg-[#008fba]/70 text-white",
                         )}
                         style={{
                           left: start * zoom,

@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 const PROJECT_ROOT = findServerRoot();
 
 /**
- * Reports whether HONEY Vision can run on this machine: a CUDA GPU and a
+ * Reports whether GENYX Vision can run on this machine: a CUDA GPU and a
  * local copy of the foundation weights. The Python side owns both, so ask it
  * rather than duplicating that knowledge here.
  */

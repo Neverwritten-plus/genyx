@@ -1,22 +1,25 @@
-"""HONEY Vision: a practical video generation engine built on an open-weight foundation.
+"""Legacy ``honey_vision`` namespace — kept for backward compatibility.
 
-HONEY Vision is **not** a from-scratch model. It loads a pretrained video
-diffusion foundation (Wan 2.1 by default), runs it with memory settings that
-fit a free GPU, and fine-tunes it with LoRA. The from-scratch architecture
-developed in this repository lives in the `honey` package and is untouched.
+The project was renamed to **GENYX**.  ``honey_vision`` is retained as a
+deprecated alias of the :mod:`genyx_vision` package so that existing scripts,
+notebooks, Kaggle kernels and API consumers keep working unchanged::
 
-See `honey_vision/README.md` for the model comparison, the licences and the
-attribution that has to travel with any output this engine produces.
+    from honey_vision import PRESETS
+    from honey_vision.pipeline import generate
+
+Only the import namespace changes; the engine, the model registry and the
+attribution/licence statements are unchanged.
 """
 
-from .config import PRESETS, VisionConfig, get_config
-from .registry import REGISTRY, ModelFacts, get_facts
+import sys
 
-__all__ = [
-    "PRESETS",
-    "VisionConfig",
-    "get_config",
-    "REGISTRY",
-    "ModelFacts",
-    "get_facts",
-]
+from genyx._compat import make_alias_package as _make_alias_package
+
+_make_alias_package(
+    "honey_vision",
+    "genyx_vision",
+    "Deprecated alias for the GENYX Vision package (formerly ``honey_vision``).",
+    module=sys.modules[__name__],
+)
+
+__all__ = []
