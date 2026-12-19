@@ -369,14 +369,52 @@ interrupted session.
   frames to `uint8` correctly, and refuses a sampler that produced NaNs
   instead of writing a black video.
 
-### 3.3 The comparison that is still missing
+### 3.3 What the existing adapter does
+
+The LoRA that exists today was trained in a run that stopped at **120 steps**
+on 120 clips of a handful of actions — the run before the corpus was widened
+to all 101 classes and the budget was raised to 3,000 steps. Its training
+log is in `kaggle_lora_dataset/train.log` and the weights are published as
+the dataset `honeyvisionmodel/honey-vision-lora-weights`.
+
+The earlier check compared the base pipeline and the adapter and found both
+to be "flat": mean 0.38, standard deviation 0.34, and almost no change
+between frames. That conclusion was wrong, and the reason is instructive —
+the frames were being read as floats in `[-1, 1]` and then averaged over the
+whole array, which flattens a picture to its mean. Decoding the same MP4s
+properly (as `uint8`, 33 frames of 320×480) gives:
+
+| | base | adapter |
+|---|---|---|
+| mean pixel value | 100.9 | 95.4 |
+| standard deviation | 81.3 | 85.5 |
+| per-frame standard deviation (frames 0, 16, 32) | 80.5 / 81.0 / 82.4 | 85.6 / 85.5 / 85.4 |
+| mean change between neighbouring frames | 0.987 | 0.463 |
+
+Both clips are **real pictures** — the base one is a person playing guitar in
+front of a window, the adapter's is the same scene with the figure in
+silhouette against the light. The adapter's clip has *less* frame-to-frame
+change (0.463 against 0.987), i.e. it is smoother and more static than the
+base model, and its contrast is slightly higher.
+
+So the existing adapter is not broken, but the evidence so far is one scene,
+one seed, and one prompt. It does not establish that the adapter helps.
+
+The comparison notebook `kaggle_quality/honey_vision_adapter_vs_base.ipynb`
+does the comparison properly: four prompts, the same seed for both models,
+the repository's own metrics (`genyx.metrics`), a paired bootstrap over the
+prompts and a sign-flip randomisation test. It is queued on Kaggle; its
+result is not in yet.
+
+### 3.4 The comparison that is still missing
 
 The base model and the LoRA have **not yet been compared on identical
-prompts, seeds and sampling parameters**, because the training kernel is
-still queued for a GPU slot and no adapter exists yet. The tool that will do
-it is `genyx_vision.compare_checkpoints`: it samples the base model and every
-step-400/800/… checkpoint with the same prompts and seeds, writes the
-metrics table and the side-by-side clips.
+prompts, seeds and sampling parameters** with a statistical test. The
+comparison notebook is written and queued (§3.3); the 3,000-step LoRA that
+would supersede the 120-step one is also queued. The tool that will do the
+full comparison is `genyx_vision.compare_checkpoints`: it samples the base
+model and every step-400/800/… checkpoint with the same prompts and seeds,
+writes the metrics table and the side-by-side clips.
 
 Until that comparison exists, **no claim is made that the LoRA improves on
 the base model**, and GENYX Vision is not declared ready.
@@ -386,48 +424,58 @@ the base model**, and GENYX Vision is not declared ready.
 ## 4. Limitations
 
 1. **GENYX Core generates at 64×64.** The 256×256 the studio serves is an
-   upscale, not a higher-resolution generation.
+   upscale, not a higher-resolution generation. The sweep in §2.3.1 shows
+   the model *runs* at 128×128 without failing, but the checkpoint was
+   trained at 64×64 and nothing has been trained at the higher resolution.
 2. **Decoded-frame retrieval cannot measure prompt following at this
    resolution.** The metric is saturated at chance for trained and untrained
    models alike; latent caption retrieval (§2.2) is the measurement that
    discriminates, and it should replace pixel retrieval in the clip
    benchmark rather than be reported beside it as if it meant the same thing.
 3. **GENYX Core flickers more at 60,000 steps than at 9,615.** The best
-   checkpoint by held-out score is not the last one.
-4. **GENYX Vision's adapter is unmeasured.** The comparison is written and
-   waiting for a GPU slot.
-5. **Everything runs on free tiers.** Two Kaggle T4 sessions can run at a
+   checkpoint by held-out score is not the last one. The flicker is the
+   sampler's, not the decoder's (§2.3.2), and a lower guidance scale removes
+   most of it — but the training-level fix is untried.
+4. **The caption measurement rests on ten clips.** The clustered interval in
+   §2.2.1 is wide because the measurement is small, and the test split holds
+   only ten classes, so the chance level is 0.100 and the retrieval task is
+   coarse. The step-60k checkpoint clears chance (p = 0.045); the step-9615
+   checkpoint does not (p = 0.578), which is a change from what the
+   validation split suggested.
+5. **GENYX Vision's adapter is unmeasured.** The one-scene evidence in §3.3
+   shows it produces a real picture, not that it is better than the base
+   model. The comparison is written and waiting for a GPU slot.
+6. **Everything runs on free tiers.** Two Kaggle T4 sessions can run at a
    time, and the queue is currently the bottleneck, not the code.
-6. **The training-time evaluation still uses eight prompts.** The benchmark
+7. **The training-time evaluation still uses eight prompts.** The benchmark
    above uses 32; the loop inside the training run still uses eight, because
    every evaluation is a full sampling run and the loop runs one every few
    hundred steps. The two should be brought closer together once the
    training run is on a GPU and the evaluation is affordable.
-7. **Caption retrieval uses 10 held-out clips.** 150 trials is enough for a
-   p-value this small, but not enough to characterise the *shape* of the
-   failure cases.
 
 ---
 
 ## 5. Recommended next steps
 
-1. **Raise the resolution before anything else.** At 64×64 the model has
-   fewer pixels than the caption has words; decoded output cannot carry the
-   detail a caption asks for, whatever the conditioning does. This is the
-   binding constraint on output quality, and it is a training-compute
-   problem, not an architecture one.
+1. **Train Core at a higher resolution.** §2.3.1 shows the model runs at
+   128×128 without failing, but the checkpoint was trained at 64×64, and
+   prompt alignment does not improve merely by sampling larger — the model
+   has to be *trained* larger. This is a training-compute problem, not an
+   architecture one.
 2. **Replace pixel retrieval with latent caption retrieval in the clip
-   benchmark.** The measurement exists (`genyx.caption_probe`); wiring it into
+   benchmark.** The measurement exists (`genyx.caption_eval`); wiring it into
    `compare_checkpoints` removes a number that is currently meaningless.
-3. **Attack the flicker directly.** The 60k checkpoint's flicker of 12.05
-   against the 9,615 step's 4.71 is the clearest regression in the table, and
-   a temporal-consistency term in the loss is the obvious thing to try.
-4. **Run the Vision comparison** the moment the adapter exists:
+3. **Add a temporal-consistency term to the diffusion loss.** §2.3.2 shows
+   the flicker comes from the sampler and that a lower guidance scale hides
+   it by flattening the motion. Only a training-level fix removes the
+   flicker without removing the movement.
+4. **Run the Vision comparison** the moment the GPU slot frees up:
    `python3 -m genyx_vision.compare_checkpoints --base "" --adapters step400=… --adapters step800=…`,
    then keep the adapter only if it beats the base model on prompt adherence
    *and* temporal consistency.
-5. **Report retrieval with a confidence interval**, so "no better than
-   chance" is a statement about the measurement and not about one sample.
+5. **Enlarge the caption measurement.** Ten clips and ten classes cannot
+   settle a question; the corpus needs a larger held-out half before the
+   intervals in §2.2.1 become narrow enough to choose a checkpoint on.
 6. **Train Core on the T4** (the queued kernel) rather than on the CPU, and
    let the early-stopping decide the step count instead of a fixed 60,000.
 
@@ -441,10 +489,25 @@ python3 -m genyx.compare_checkpoints \
   --prompt-set full --prompt-count 32 --seeds 0,1,2 --steps 50 --guidance 3 \
   --output genyx/reports/core_checkpoints_32
 
-# the caption probe, in latent space, on held-out clips
-python3 -m genyx.caption_probe \
+# caption conditioning on the independent test split, with clustered intervals
+python3 -m genyx.caption_eval \
   --unet genyx/checkpoints/diffusion_last.pt \
-  --split val --output genyx/reports/caption_probe
+  --data genyx/data/extracted/UCF101_subset/test \
+  --count 10 --timesteps 25,50,75,100,150 --seeds 0,1,2 \
+  --train-root genyx/data/extracted/UCF101_subset/train \
+  --val-root genyx/data/extracted/UCF101_subset/val \
+  --baseline untrained \
+  --output genyx/reports/caption_eval/step060000_test.json
+
+# native resolution, and the flicker mitigations
+python3 -m genyx.quality_sweep --unet genyx/checkpoints/diffusion_last.pt \
+  --resolutions 64,96,128 --steps 8 --guidance 2.0 --prompts 4 \
+  --output genyx/reports/quality_sweep/resolution.json
+
+python3 -m genyx.quality_sweep --mitigations \
+  --unet genyx/checkpoints/diffusion_last.pt \
+  --steps 8 --guidance 2.0 --smooth 0.25,0.5,0.75 --prompts 8 \
+  --output genyx/reports/quality_sweep/mitigations.json
 
 # the test suites
 cd honey && python3 -m unittest discover -s genyx/tests -t .
