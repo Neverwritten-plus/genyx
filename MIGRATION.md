@@ -122,6 +122,39 @@ published dataset, or a running job.
   (`.ideavo-attachments/GENYX-Logo-Color.png`) by `scripts/build-brand.mjs`.
   The master is the source of truth; the script only crops and derives.
 
+## Repository slug
+
+The GitHub repository moved from `Neverwritten-plus/honey` to
+`Neverwritten-plus/genyx`.
+
+| | |
+|---|---|
+| current clone URL | `https://github.com/Neverwritten-plus/genyx.git` |
+| legacy clone URL | `https://github.com/Neverwritten-plus/honey.git` — still resolves through GitHub's redirect |
+| current API URL | `https://api.github.com/repos/Neverwritten-plus/genyx` |
+| legacy API URL | `https://api.github.com/repos/Neverwritten-plus/honey` — still resolves |
+
+The legacy slug was kept working deliberately: old clone URLs, CI configs and
+saved notebook cells keep pointing at the same repository. The notebooks in
+this repo try the new slug first and fall back to the old one, so a clone
+works whether or not the redirect is in place.
+
+To move a local checkout's remote to the current name:
+
+```bash
+scripts/sync_remote.sh          # updates origin if the new slug is live
+scripts/sync_remote.sh --check  # reports which slug answers, changes nothing
+```
+
+The script never deletes a remote, never rewrites history and never touches
+tags. It is safe to run repeatedly.
+
+**Kaggle slugs did not change.** `honeyvisionmodel/honey-core-train`,
+`honeyvisionmodel/honey-vision-worker` and `honeyvisionmodel/honey-vision-lora`
+are published kernel identities; only their display titles moved to GENYX.
+Renaming a Kaggle kernel breaks the attachment between a dataset and the
+kernel that consumes it, so the ids stay as they are.
+
 ## For downstream users
 
 Nothing breaks. If you import `honey`, keep importing `honey`. If you want

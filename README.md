@@ -30,6 +30,28 @@ The two `honey*` directories exist only for backward compatibility. They are
 thin aliases in front of `genyx/` and `genyx_vision/`; see
 [`MIGRATION.md`](MIGRATION.md).
 
+## Repository
+
+The repository was renamed from `Neverwritten-plus/honey` to
+`Neverwritten-plus/genyx`.
+
+```bash
+git clone https://github.com/Neverwritten-plus/genyx.git
+```
+
+The legacy slug still resolves — GitHub keeps a redirect from
+`Neverwritten-plus/honey` to the current name — so old clone URLs, CI configs
+and saved notebook cells continue to work. If you cloned before the rename,
+point the remote at the current name:
+
+```bash
+scripts/sync_remote.sh          # updates origin if the new slug is live
+scripts/sync_remote.sh --check  # reports which slug answers, changes nothing
+```
+
+The script is safe to run repeatedly and never deletes a remote or rewrites
+history.
+
 ## Quick start
 
 ```bash
