@@ -113,7 +113,10 @@ def markdown_table(rows: list[dict]) -> str:
         ("sharpness", "sharpness"),
         ("contrast", "contrast"),
         ("blank", "blank"),
-        ("retrieval_top1", "video retrieval"),
+        ("caption_accuracy", "caption acc"),
+        ("caption_ci_low", "acc CI low"),
+        ("caption_ci_high", "acc CI high"),
+        ("caption_p_value", "acc p"),
         ("eps_mse_mean", "eps-MSE"),
         ("native_retrieval_top1", "noise retrieval"),
         ("native_retrieval_mean_rank", "noise rank"),
@@ -360,6 +363,39 @@ def run(
             except Exception as error:
                 print(f"[genyx] native retrieval failed for {name}: {error}", flush=True)
 
+            # The caption-conditioning measurement with an interval that
+            # accounts for the repeated trials. The trials on one clip are
+            # not independent, so the unit of observation is the clip; the
+            # interval comes from a bootstrap over clips.
+            try:
+                from .caption_eval import measure as caption_measure
+                from .stats import summarise as clustered_summary
+
+                measured = caption_measure(
+                    unet,
+                    vae,
+                    text_encoder,
+                    diffusion,
+                    native_dataset,
+                    device,
+                    count=native_clips,
+                    timesteps=native_timesteps or (50, 100, 150),
+                    seeds=(0,),
+                    latent_stats=native_stats,
+                )
+                summary = clustered_summary(
+                    measured["per_clip"], measured["chance"], resamples=2000, seed=0
+                )
+                native["caption_accuracy"] = summary["accuracy"]
+                native["caption_ci_low"] = summary["ci_low"]
+                native["caption_ci_high"] = summary["ci_high"]
+                native["caption_p_value"] = summary["p_value"]
+                native["caption_significant"] = summary["significant"]
+                native["caption_chance"] = summary["chance"]
+                native["caption_clusters"] = summary["clusters"]
+            except Exception as error:
+                print(f"[genyx] clustered caption retrieval failed for {name}: {error}", flush=True)
+
         clips_by_variant[name] = clips
         row = {
             "name": name,
@@ -421,20 +457,21 @@ def run(
     }
     (output_dir / "report.json").write_text(json.dumps(report, indent=2))
     table = markdown_table(results)
-    chance = 1.0 / len(prompts) if prompts else 0.0
     (output_dir / "report.md").write_text(
         "# GENYX Core — checkpoint comparison\n\n"
         + table
-        + "\n\n**Video retrieval** is the share of sampled clips whose prompt "
-        "was recognised best among all the prompts (chance is "
-        + f"{chance:.4f}).\n"
+        + "\n\n**Caption acc** is the share of real clips whose own caption the "
+        "model prefers over the other captions, measured in latent space. The "
+        "interval is a bootstrap over the *clips*, because the repeated "
+        "trials on one clip are not independent observations; **acc p** is "
+        "the randomisation test on the clip-level accuracies. This is the "
+        "number that says whether the model reads its prompt.\n"
         "\n**eps-MSE** is the noise-prediction error on real clips, measured "
         "through the training pipeline. The trivial predictor — predicting "
         "zero noise — scores 1.0, so anything below that beats doing "
         "nothing.\n"
-        "\n**Noise retrieval** is the share of real clips whose own caption "
-        "the model prefers over the other captions, measured on the same "
-        "noisy latents the model was trained on.\n"
+        "\n**Noise retrieval** is the same retrieval measured at a single "
+        "timestep, kept because it was the earlier report's headline number.\n"
     )
     print(table, flush=True)
     return report
