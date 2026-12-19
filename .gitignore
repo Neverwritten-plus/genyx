@@ -116,7 +116,15 @@ $RECYCLE.BIN/
 # next-agents-md
 .next-docs/
 
-# HONEY model assets and training artifacts
+# GENYX model assets and training artifacts
+/genyx/data/*.zip
+/genyx/data/*.tar.gz
+/genyx/data/extracted/
+/genyx/data/cache/
+/genyx/models/clip-vit-base-patch32/
+/genyx/checkpoints/
+/genyx/samples/
+# legacy layout
 /honey/data/*.zip
 /honey/data/*.tar.gz
 /honey/data/extracted/
