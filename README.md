@@ -33,7 +33,7 @@ thin aliases in front of `genyx/` and `genyx_vision/`; see
 ## Repository
 
 The repository was renamed from `Neverwritten-plus/honey` to
-`Neverwritten-plus/genyx`.
+`Neverwritten-plus/genyx`, on GitHub and in every remote.
 
 ```bash
 git clone https://github.com/Neverwritten-plus/genyx.git
