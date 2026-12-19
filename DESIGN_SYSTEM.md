@@ -20,9 +20,9 @@ Components read tokens; they never write a literal hex value.
 
 | role | name | hex |
 |---|---|---|
-| primary | Cosmic Teal | `#008FBA` |
-| primary | Intelligence Blue | `#3764DB` |
-| primary | Genesis Violet | `#8C45CF` |
+| UI primary (`--primary`) | Intelligence Blue | `#3764DB` |
+| brand lead | Cosmic Teal | `#008FBA` |
+| brand peak | Genesis Violet | `#8C45CF` |
 | supporting | Deep sapphire | `#5135CA` |
 | supporting | Electric blue | `#2E6BE5` |
 | supporting | Ocean teal | `#009DB5` |
@@ -32,6 +32,12 @@ Teal, blue and violet are the three voices of the mark: the two orbital
 ribbons cross teal → blue → violet, and the wordmark runs teal → violet
 across the same ramp. Supporting shades exist for hover and active states
 where the primary is too strong or too weak.
+
+The three headline colours are all **primary-grade**: Cosmic Teal is the
+brand lead and the GENYX Vision accent, Intelligence Blue is the interactive
+primary (`--primary`), and Genesis Violet is the GENYX Core accent. The
+supporting shades are the hover, active and gradient-stop variants of those
+three, never a fourth hue.
 
 ### Logo
 
