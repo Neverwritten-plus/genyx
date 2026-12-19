@@ -151,7 +151,7 @@ function Landing({
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* Announcement */}
-      <div className="flex items-center justify-center gap-2 bg-[linear-gradient(90deg,var(--brand-violet),var(--brand-blue),var(--brand-teal))] px-4 py-2 text-center text-[11px] font-medium text-white">
+      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-[linear-gradient(90deg,var(--brand-violet),var(--brand-blue),var(--brand-teal))] px-4 py-2 text-center text-[11px] font-medium text-white">
         <Sparkles className="size-3.5" aria-hidden />
         GENYX Studio 2.0 — AI editing, captions and export, all in your browser.
         <button type="button" className="underline underline-offset-2">
@@ -169,7 +169,7 @@ function Landing({
               alt="GENYX"
               className="size-8 rounded-xl"
             />
-            <span className="text-base font-semibold tracking-tight">GENYX</span>
+            <span className="hidden text-base font-semibold tracking-tight sm:inline">GENYX</span>
           </div>
 
           <nav className="hidden items-center gap-1 lg:flex">
@@ -188,17 +188,18 @@ function Landing({
             <ThemeToggle />
             <Button
               onClick={onOpenStudio}
-              className="h-9 rounded-full bg-primary px-4 text-xs text-primary-foreground hover:bg-[#2e6be5]"
+              className="h-9 rounded-full bg-primary px-3 text-xs text-primary-foreground hover:bg-[#2e6be5] sm:px-4"
             >
-              Try online
+              <span className="hidden sm:inline">Try online</span>
+              <span className="sm:hidden">Try it</span>
             </Button>
             <Button
               variant="outline"
               onClick={onOpenStudio}
-              className="h-9 rounded-full border-border bg-background/70 px-4 text-xs text-foreground hover:bg-accent"
+              className="h-9 rounded-full border-border bg-background/70 px-3 text-xs text-foreground hover:bg-accent sm:px-4"
             >
               <Download className="size-3.5" />
-              Download
+              <span className="hidden sm:inline">Download</span>
             </Button>
           </div>
         </div>
