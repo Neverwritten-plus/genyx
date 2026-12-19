@@ -188,11 +188,15 @@ python3 -m genyx.compare_checkpoints \
   --output genyx/reports/core_checkpoints_32
 ```
 
-| checkpoint | CLIP | consistency | motion | flicker | sharpness | contrast | blank | video retrieval | eps-MSE |
-|---|---|---|---|---|---|---|---|---|---|
-| step9615 | 0.2117 | 0.8942 | 38.16 | 4.71 | 13.87 | 57.87 | 0.0000 | 0.0312 | 0.4439 |
-| step60k | 0.2153 | 0.8189 | 50.41 | 12.05 | 14.24 | 66.08 | 0.0000 | 0.0312 | 0.3872 |
-| untrained | 0.2103 | 0.8952 | 66.57 | 7.82 | 25.41 | 76.49 | 0.0000 | 0.0312 | 1.0999 |
+| checkpoint | CLIP | consistency | motion | flicker | sharpness | contrast | blank | video retrieval | caption acc | acc 95% CI | acc p | eps-MSE |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| step9615 | 0.2117 | 0.8942 | 38.16 | 4.71 | 13.87 | 57.87 | 0.0000 | 0.0312 | 0.367 | [0.100, 0.633] | 0.100 | 0.4439 |
+| step60k | 0.2153 | 0.8189 | 50.41 | 12.05 | 14.24 | 66.08 | 0.0000 | 0.0312 | **0.633** | **[0.400, 0.867]** | **0.0095** | 0.3872 |
+| untrained | 0.2103 | 0.8952 | 66.57 | 7.82 | 25.41 | 76.49 | 0.0000 | 0.0312 | 0.233 | [0.033, 0.533] | 0.443 | 1.0999 |
+
+The report is `genyx/reports/core_checkpoints_32_clustered/report.md`; the
+video columns reproduce the earlier table exactly, which is the point of
+running it again.
 
 Chance for video retrieval is `1/32 = 0.0312`, and every variant sits on it.
 **That number must not be read as "the model ignores the prompt."**
@@ -202,8 +206,17 @@ CLIP sees a blurrier, more abstract image than a human does, and at that
 resolution the prompt-to-image relationship is largely washed out — the
 untrained control, which provably knows nothing, scores 0.2103 against the
 trained model's 0.2117. A metric that cannot separate a trained model from
-an untrained one cannot measure prompt following. §2.2 is the measurement
-that can, and it does.
+an untrained one cannot measure prompt following. The **caption acc** column
+is the measurement that can: the latent caption retrieval with a bootstrap
+over the clips and a randomisation test on the clip-level accuracies. It
+separates the trained checkpoints from the untrained control, and it says the
+step-60k checkpoint reads its prompt (p = 0.0095) while the step-9615
+checkpoint's evidence does not reach significance on ten clips (p = 0.100).
+
+These numbers are measured on the *training* corpus, because that is the
+corpus the checkpoints were trained on and the comparison is about which
+checkpoint is better. The measurement on **independent** test footage is
+§2.2.1, and it is the one to quote.
 
 What this table *does* show is temporal behaviour, and it shows it clearly:
 
