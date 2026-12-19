@@ -84,11 +84,22 @@ python3 -m honey.sample --prompt "a bouncing ball"   # the old name still works
 ## The honest state of the models
 
 GENYX Core generates at 64×64 and the studio upscales that to 256×256. It
-reads its caption — the held-out caption-retrieval measurement is 4.4× chance
-at the best checkpoint — but the decoded output does not yet carry the detail
-a caption asks for. [`BENCHMARK.md`](BENCHMARK.md) has the numbers, the
-limitations, and what to do about them.
+reads its caption — on **independent test footage**, the step-60k checkpoint
+scores 0.427 against a chance of 0.100, with a 95% interval of
+[0.207, 0.647] that excludes chance — but the decoded output does not yet
+carry the detail a caption asks for. The model runs at 96×96 and 128×128
+without failing, though it was trained at 64×64. [`BENCHMARK.md`](BENCHMARK.md)
+has the numbers, the limitations, and what to do about them.
 
 GENYX Vision's LoRA has not yet been compared against its own base model,
 because the training kernel is still waiting for a GPU slot. No claim is made
 that it improves on the base model until that comparison exists.
+
+## The measurements
+
+| command | what it answers |
+|---|---|
+| `python3 -m genyx.caption_eval --unet genyx/checkpoints/diffusion_last.pt --data genyx/data/extracted/UCF101_subset/test --count 10 --timesteps 25,50,75,100,150 --seeds 0,1,2 --baseline untrained` | does the checkpoint read its caption on footage it has never seen, with a confidence interval that accounts for the repeated trials |
+| `python3 -m genyx.quality_sweep --resolutions 64,96,128 --steps 8 --guidance 2.0` | what happens above the trained resolution, and what the VAE's own ceiling is |
+| `python3 -m genyx.quality_sweep --mitigations --steps 8 --guidance 2.0 --smooth 0.25,0.5,0.75` | which flicker mitigation is worth its cost |
+| `python3 -m genyx.compare_checkpoints --checkpoints step60k=genyx/checkpoints/diffusion_last.pt --prompt-set full --prompt-count 32 --seeds 0,1,2` | which checkpoint is better, on identical prompts and seeds |
