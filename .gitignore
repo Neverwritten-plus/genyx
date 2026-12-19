@@ -124,6 +124,7 @@ $RECYCLE.BIN/
 /genyx/models/clip-vit-base-patch32/
 /genyx/checkpoints/
 /genyx/samples/
+/genyx_vision/outputs/
 # legacy layout
 /honey/data/*.zip
 /honey/data/*.tar.gz
