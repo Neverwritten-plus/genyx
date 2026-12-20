@@ -21,6 +21,14 @@ moving clip has a second difference of nearly zero, and a flickering one has
 a large one. This is the term to use when the model is oscillating around
 the right answer.
 
+**Excess.** Only the difference the prediction *adds* is charged. The
+structure term penalises every deviation from the footage's differences,
+including the model moving less than the footage does, and the measurement
+in §2.3.3 of the benchmark shows what that costs: the structure mode makes
+the flicker *worse*. The excess mode asks for the difference to be no
+larger than the real one, and leaves a model that moves less alone, which
+is the behaviour a flicker fix wants.
+
 Both are computed on the *predicted clean sample*, not on the noise. The
 noise is different in every frame by construction — the schedule draws it
 that way — so asking the noise prediction to be smooth would ask the model
@@ -38,7 +46,7 @@ from __future__ import annotations
 import torch
 
 #: The modes `temporal_consistency_loss` understands.
-MODES = ("structure", "smooth")
+MODES = ("structure", "smooth", "excess")
 
 #: The largest magnitude a latent is expected to reach. The sampler clamps
 #: its clean-sample estimate to the same range before decoding it, so the
@@ -79,6 +87,17 @@ def temporal_consistency_loss(
         per_sample = (predicted_difference - target_difference).pow(2).mean(
             dim=(1, 2, 3, 4)
         )
+    elif mode == "excess":
+        # Only the difference the prediction *adds* is charged. A model that
+        # moves less than the footage does is not penalised, because damping
+        # the motion is the trade the sampler-level fixes already make and
+        # the one this term exists to avoid.
+        predicted_difference = predicted[:, :, 1:] - predicted[:, :, :-1]
+        target_difference = target[:, :, 1:] - target[:, :, :-1]
+        excess = (
+            predicted_difference.abs() - target_difference.abs()
+        ).clamp(min=0.0)
+        per_sample = excess.pow(2).mean(dim=(1, 2, 3, 4))
     else:
         # The second difference: how much the frame-to-frame change itself
         # changes. Slow movement scores near zero; a flicker does not.

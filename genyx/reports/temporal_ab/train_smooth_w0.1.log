@@ -1,0 +1,99 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[genyx] training diffusion on cpu
+[genyx] 1200 clips
+[genyx] holding out 56 clips from 14 videos for validation
+[genyx] 50 unique training captions
+[genyx] loaded VAE from genyx/checkpoints/vae_last.pt
+[genyx] latent statistics: mean +0.10, +0.28, +0.16, -0.54 std 0.30, 0.66, 0.61, 0.90
+[genyx] reusing latent cache at genyx/data/cache/latents_genyx_cpu_base_64x8_s4.pt
+Loading weights:   0%|          | 0/196 [00:00<?, ?it/s]Loading weights: 100%|██████████| 196/196 [00:00<00:00, 27998.21it/s]
+[transformers] [1mCLIPTextModel LOAD REPORT[0m from: openai/clip-vit-base-patch32
+Key                                                            | Status     |  | 
+---------------------------------------------------------------+------------+--+-
+vision_model.encoder.layers.{0...11}.self_attn.v_proj.weight   | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.layer_norm1.bias          | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.mlp.fc2.bias              | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.self_attn.v_proj.bias     | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.self_attn.q_proj.bias     | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.self_attn.out_proj.weight | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.mlp.fc1.weight            | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.layer_norm1.weight        | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.self_attn.k_proj.weight   | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.mlp.fc2.weight            | UNEXPECTED |  | 
+vision_model.embeddings.class_embedding                        | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.layer_norm2.weight        | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.self_attn.q_proj.weight   | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.mlp.fc1.bias              | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.self_attn.out_proj.bias   | UNEXPECTED |  | 
+vision_model.pre_layrnorm.weight                               | UNEXPECTED |  | 
+text_projection.weight                                         | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.self_attn.k_proj.bias     | UNEXPECTED |  | 
+vision_model.encoder.layers.{0...11}.layer_norm2.bias          | UNEXPECTED |  | 
+vision_model.embeddings.position_embedding.weight              | UNEXPECTED |  | 
+vision_model.pre_layrnorm.bias                                 | UNEXPECTED |  | 
+vision_model.post_layernorm.weight                             | UNEXPECTED |  | 
+vision_model.embeddings.patch_embedding.weight                 | UNEXPECTED |  | 
+vision_model.post_layernorm.bias                               | UNEXPECTED |  | 
+logit_scale                                                    | UNEXPECTED |  | 
+visual_projection.weight                                       | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+[genyx] using text statistics from /home/user/project/honey/genyx/models/clip_text_stats.npz
+[genyx] text context dim: 512
+[genyx] resumed from step 60000
+[genyx] the random stream was restored with the checkpoint
+[genyx] step 60025/100000 loss=0.4560 mse=0.3324 lr=6.91e-05 11s (5563.98 it/s) temporal=1.2876 (24 applied)
+[genyx] step 60050/100000 loss=0.5745 mse=0.3963 lr=6.90e-05 19s (3192.80 it/s) temporal=1.6054 (47 applied)
+[genyx] step 60075/100000 loss=0.4102 mse=0.3027 lr=6.89e-05 26s (2292.33 it/s) temporal=1.4212 (72 applied)
+[genyx] step 60100/100000 loss=0.5324 mse=0.4100 lr=6.89e-05 34s (1787.39 it/s) temporal=1.3848 (96 applied)
+Loading weights:   0%|          | 0/398 [00:00<?, ?it/s]Loading weights: 100%|██████████| 398/398 [00:00<00:00, 26005.72it/s]
+[genyx] eval at step 60100: clip_alignment=0.2201 consistency=0.8522 motion=39.9991 flicker=7.0654 sharpness=12.9642 contrast=76.0497 blank=0.0000 retrieval_top1=0.2857 retrieval_mean_rank=3.0000 text_gap=1.2730 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] new best retrieval_top1=0.2857 at step 60100 -> /tmp/ab_smooth01/diffusion_best.pt
+[genyx] step 60125/100000 loss=0.5525 mse=0.4107 lr=6.88e-05 63s (954.73 it/s) temporal=1.3917 (121 applied)
+[genyx] step 60150/100000 loss=0.3451 mse=0.2613 lr=6.87e-05 71s (846.28 it/s) temporal=1.3241 (143 applied)
+[genyx] step 60175/100000 loss=0.4001 mse=0.3242 lr=6.86e-05 79s (766.09 it/s) temporal=1.2548 (166 applied)
+[genyx] step 60200/100000 loss=0.3233 mse=0.2516 lr=6.86e-05 86s (700.30 it/s) temporal=1.1970 (189 applied)
+[genyx] eval at step 60200: clip_alignment=0.2154 consistency=0.8681 motion=34.1142 flicker=5.2078 sharpness=13.1494 contrast=81.6248 blank=0.0000 retrieval_top1=0.5714 retrieval_mean_rank=2.2857 text_gap=0.0113 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] new best retrieval_top1=0.5714 at step 60200 -> /tmp/ab_smooth01/diffusion_best.pt
+[genyx] step 60225/100000 loss=0.5238 mse=0.3869 lr=6.85e-05 114s (529.10 it/s) temporal=1.2171 (214 applied)
+[genyx] step 60250/100000 loss=0.3538 mse=0.2761 lr=6.84e-05 121s (497.95 it/s) temporal=1.1859 (236 applied)
+[genyx] step 60275/100000 loss=0.3771 mse=0.2933 lr=6.83e-05 129s (468.38 it/s) temporal=1.1616 (259 applied)
+[genyx] step 60300/100000 loss=0.2889 mse=0.2204 lr=6.83e-05 137s (440.61 it/s) temporal=1.1276 (282 applied)
+[genyx] eval at step 60300: clip_alignment=0.2141 consistency=0.7909 motion=29.5064 flicker=8.0169 sharpness=10.8994 contrast=77.0295 blank=0.0000 retrieval_top1=0.4286 retrieval_mean_rank=2.0000 text_gap=0.0154 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] step 60325/100000 loss=0.5100 mse=0.3866 lr=6.82e-05 164s (368.80 it/s) temporal=1.1363 (307 applied)
+[genyx] step 60350/100000 loss=0.3415 mse=0.2568 lr=6.81e-05 171s (352.23 it/s) temporal=1.1247 (329 applied)
+[genyx] step 60375/100000 loss=0.3852 mse=0.2884 lr=6.80e-05 178s (338.54 it/s) temporal=1.1199 (352 applied)
+[genyx] step 60400/100000 loss=0.2954 mse=0.2294 lr=6.80e-05 185s (325.83 it/s) temporal=1.0953 (375 applied)
+[genyx] eval at step 60400: clip_alignment=0.2108 consistency=0.8361 motion=33.5660 flicker=6.9745 sharpness=12.9505 contrast=74.5083 blank=0.0000 retrieval_top1=0.4286 retrieval_mean_rank=2.8571 text_gap=0.0154 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] step 60425/100000 loss=0.4876 mse=0.3736 lr=6.79e-05 213s (283.23 it/s) temporal=1.0981 (400 applied)
+[genyx] step 60450/100000 loss=0.3316 mse=0.2539 lr=6.78e-05 220s (274.20 it/s) temporal=1.0869 (422 applied)
+[genyx] step 60475/100000 loss=0.4008 mse=0.2985 lr=6.77e-05 227s (265.96 it/s) temporal=1.0882 (445 applied)
+[genyx] step 60500/100000 loss=0.2490 mse=0.1972 lr=6.77e-05 235s (257.69 it/s) temporal=1.0624 (468 applied)
+[genyx] saved checkpoint at step 60500
+[genyx] preview saved to /tmp/ab_smooth01/samples/preview_060500.png
+[genyx] eval at step 60500: clip_alignment=0.2126 consistency=0.8356 motion=30.5181 flicker=6.0344 sharpness=12.4524 contrast=75.2800 blank=0.0000 retrieval_top1=0.7143 retrieval_mean_rank=2.0000 text_gap=0.0099 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] new best retrieval_top1=0.7143 at step 60500 -> /tmp/ab_smooth01/diffusion_best.pt
+[genyx] step 60525/100000 loss=0.5190 mse=0.3892 lr=6.76e-05 264s (228.96 it/s) temporal=1.0743 (493 applied)
+[genyx] step 60550/100000 loss=0.3212 mse=0.2490 lr=6.75e-05 272s (222.97 it/s) temporal=1.0635 (515 applied)
+[genyx] step 60575/100000 loss=0.3979 mse=0.2933 lr=6.74e-05 279s (217.24 it/s) temporal=1.0667 (538 applied)
+[genyx] step 60600/100000 loss=0.3476 mse=0.2663 lr=6.74e-05 286s (211.98 it/s) temporal=1.0554 (563 applied)
+[genyx] eval at step 60600: clip_alignment=0.2161 consistency=0.7837 motion=27.1191 flicker=7.7329 sharpness=10.1220 contrast=69.0055 blank=0.0000 retrieval_top1=0.4286 retrieval_mean_rank=2.7143 text_gap=0.0222 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] step 60625/100000 loss=0.5313 mse=0.3873 lr=6.73e-05 313s (193.51 it/s) temporal=1.0718 (588 applied)
+[genyx] step 60650/100000 loss=0.3294 mse=0.2598 lr=6.72e-05 322s (188.37 it/s) temporal=1.0616 (610 applied)
+[genyx] step 60675/100000 loss=0.3911 mse=0.2951 lr=6.71e-05 330s (184.14 it/s) temporal=1.0610 (633 applied)
+[genyx] step 60700/100000 loss=0.2763 mse=0.2142 lr=6.71e-05 337s (180.35 it/s) temporal=1.0474 (656 applied)
+[genyx] eval at step 60700: clip_alignment=0.2153 consistency=0.8406 motion=33.1370 flicker=6.5255 sharpness=12.4332 contrast=80.8395 blank=0.0000 retrieval_top1=0.7143 retrieval_mean_rank=2.0000 text_gap=0.0134 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] step 60725/100000 loss=0.4911 mse=0.3655 lr=6.70e-05 363s (167.14 it/s) temporal=1.0551 (681 applied)
+[genyx] step 60750/100000 loss=0.3179 mse=0.2482 lr=6.69e-05 370s (164.01 it/s) temporal=1.0469 (703 applied)
+[genyx] step 60775/100000 loss=0.3818 mse=0.2989 lr=6.69e-05 378s (160.81 it/s) temporal=1.0422 (726 applied)
+[genyx] step 60800/100000 loss=0.2923 mse=0.2267 lr=6.68e-05 385s (157.89 it/s) temporal=1.0322 (749 applied)
+[genyx] eval at step 60800: clip_alignment=0.2181 consistency=0.7980 motion=34.1247 flicker=8.7307 sharpness=11.6537 contrast=79.9113 blank=0.0000 retrieval_top1=0.4286 retrieval_mean_rank=2.2857 text_gap=0.0137 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] step 60825/100000 loss=0.5089 mse=0.3862 lr=6.67e-05 412s (147.48 it/s) temporal=1.0384 (774 applied)
+[genyx] step 60850/100000 loss=0.3313 mse=0.2574 lr=6.66e-05 420s (144.77 it/s) temporal=1.0329 (796 applied)
+[genyx] step 60875/100000 loss=0.4245 mse=0.3223 lr=6.66e-05 428s (142.29 it/s) temporal=1.0351 (819 applied)
+[genyx] step 60900/100000 loss=0.2255 mse=0.1847 lr=6.65e-05 436s (139.70 it/s) temporal=1.0189 (842 applied)
+[genyx] eval at step 60900: clip_alignment=0.2132 consistency=0.8311 motion=34.3384 flicker=7.1052 sharpness=12.3090 contrast=78.0467 blank=0.0000 retrieval_top1=0.5714 retrieval_mean_rank=1.4286 text_gap=0.0571 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] stopping early at step 60900: no improvement in retrieval_top1 for 4 evaluations (best 0.7143 at step 60500)
+[genyx] done in 458s -> /tmp/ab_smooth01/diffusion_last.pt
+[genyx] best retrieval_top1=0.7143 at step 60500 -> /tmp/ab_smooth01/diffusion_best.pt

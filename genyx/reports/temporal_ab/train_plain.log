@@ -1,0 +1,48 @@
+[genyx] resumed from step 60000
+[genyx] the random stream was restored with the checkpoint
+[genyx] step 60025/100000 loss=0.3116 mse=0.3116 lr=6.91e-05 9s (6444.06 it/s)
+[genyx] step 60050/100000 loss=0.3829 mse=0.3829 lr=6.90e-05 17s (3450.42 it/s)
+[genyx] step 60075/100000 loss=0.2842 mse=0.2842 lr=6.89e-05 25s (2399.09 it/s)
+[genyx] step 60100/100000 loss=0.3993 mse=0.3993 lr=6.89e-05 33s (1844.54 it/s)
+
+Loading weights:   0%|          | 0/398 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 398/398 [00:00<00:00, 26354.70it/s]
+[genyx] eval at step 60100: clip_alignment=0.2197 consistency=0.8587 motion=47.1797 flicker=8.1266 sharpness=14.2230 contrast=80.0664 blank=0.0000 retrieval_top1=0.2857 retrieval_mean_rank=2.2857 text_gap=0.7529 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] new best retrieval_top1=0.2857 at step 60100 -> /tmp/ab_plain/diffusion_best.pt
+[genyx] step 60125/100000 loss=0.3876 mse=0.3876 lr=6.88e-05 66s (911.58 it/s)
+[genyx] step 60150/100000 loss=0.2726 mse=0.2726 lr=6.87e-05 73s (822.28 it/s)
+[genyx] step 60175/100000 loss=0.2851 mse=0.2851 lr=6.86e-05 80s (748.04 it/s)
+[genyx] step 60200/100000 loss=0.2156 mse=0.2156 lr=6.86e-05 87s (688.26 it/s)
+[genyx] eval at step 60200: clip_alignment=0.2183 consistency=0.8618 motion=40.6553 flicker=6.3943 sharpness=14.0892 contrast=80.8440 blank=0.0000 retrieval_top1=0.2857 retrieval_mean_rank=2.4286 text_gap=0.1180 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] step 60225/100000 loss=0.3691 mse=0.3691 lr=6.85e-05 115s (525.30 it/s)
+[genyx] step 60250/100000 loss=0.2494 mse=0.2494 lr=6.84e-05 122s (492.44 it/s)
+[genyx] step 60275/100000 loss=0.2697 mse=0.2697 lr=6.83e-05 130s (462.73 it/s)
+[genyx] step 60300/100000 loss=0.1940 mse=0.1940 lr=6.83e-05 138s (436.62 it/s)
+[genyx] eval at step 60300: clip_alignment=0.2157 consistency=0.8539 motion=39.5706 flicker=6.9371 sharpness=12.9669 contrast=79.8649 blank=0.0000 retrieval_top1=0.5714 retrieval_mean_rank=1.8571 text_gap=0.2787 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] new best retrieval_top1=0.5714 at step 60300 -> /tmp/ab_plain/diffusion_best.pt
+[genyx] step 60325/100000 loss=0.3627 mse=0.3627 lr=6.82e-05 167s (360.53 it/s)
+[genyx] step 60350/100000 loss=0.2335 mse=0.2335 lr=6.81e-05 176s (342.96 it/s)
+[genyx] step 60375/100000 loss=0.2621 mse=0.2621 lr=6.80e-05 185s (327.21 it/s)
+[genyx] step 60400/100000 loss=0.2019 mse=0.2019 lr=6.80e-05 192s (314.00 it/s)
+[genyx] eval at step 60400: clip_alignment=0.2155 consistency=0.8612 motion=38.7412 flicker=6.6044 sharpness=13.5557 contrast=73.0239 blank=0.0000 retrieval_top1=0.1429 retrieval_mean_rank=3.4286 text_gap=0.1376 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] step 60425/100000 loss=0.3507 mse=0.3507 lr=6.79e-05 222s (272.07 it/s)
+[genyx] step 60450/100000 loss=0.2354 mse=0.2354 lr=6.78e-05 230s (263.40 it/s)
+[genyx] step 60475/100000 loss=0.2677 mse=0.2677 lr=6.77e-05 237s (255.24 it/s)
+[genyx] step 60500/100000 loss=0.1782 mse=0.1782 lr=6.77e-05 244s (247.80 it/s)
+[genyx] saved checkpoint at step 60500
+[genyx] preview saved to /tmp/ab_plain/samples/preview_060500.png
+[genyx] eval at step 60500: clip_alignment=0.2138 consistency=0.8411 motion=35.2476 flicker=6.7263 sharpness=12.9296 contrast=79.9546 blank=0.0000 retrieval_top1=0.7143 retrieval_mean_rank=2.1429 text_gap=0.1343 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] new best retrieval_top1=0.7143 at step 60500 -> /tmp/ab_plain/diffusion_best.pt
+[genyx] step 60525/100000 loss=0.3651 mse=0.3651 lr=6.76e-05 274s (220.59 it/s)
+[genyx] step 60550/100000 loss=0.2305 mse=0.2305 lr=6.75e-05 282s (214.39 it/s)
+[genyx] step 60575/100000 loss=0.2665 mse=0.2665 lr=6.74e-05 290s (208.78 it/s)
+[genyx] step 60600/100000 loss=0.2459 mse=0.2459 lr=6.74e-05 298s (203.27 it/s)
+[genyx] eval at step 60600: clip_alignment=0.2167 consistency=0.8162 motion=35.4987 flicker=8.0517 sharpness=11.9117 contrast=75.6427 blank=0.0000 retrieval_top1=0.5714 retrieval_mean_rank=1.8571 text_gap=0.1016 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] step 60625/100000 loss=0.3619 mse=0.3619 lr=6.73e-05 326s (186.12 it/s)
+[genyx] step 60650/100000 loss=0.2372 mse=0.2372 lr=6.72e-05 333s (182.29 it/s)
+[genyx] step 60675/100000 loss=0.2648 mse=0.2648 lr=6.71e-05 340s (178.25 it/s)
+[genyx] step 60700/100000 loss=0.1920 mse=0.1920 lr=6.71e-05 355s (171.13 it/s)
+[genyx] eval at step 60700: clip_alignment=0.2172 consistency=0.8566 motion=41.0885 flicker=6.8300 sharpness=13.3176 contrast=81.5445 blank=0.0000 retrieval_top1=0.1429 retrieval_mean_rank=3.1429 text_gap=0.0365 retrieval_clips=7.0000 retrieval_chance=0.1429
+[genyx] wall-clock budget of 420s reached at step 60703; stopping cleanly
+[genyx] done in 421s -> /tmp/ab_plain/diffusion_last.pt
+[genyx] best retrieval_top1=0.7143 at step 60500 -> /tmp/ab_plain/diffusion_best.pt

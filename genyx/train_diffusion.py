@@ -399,10 +399,11 @@ def main() -> None:
     )
     parser.add_argument(
         "--temporal-mode",
-        choices=("structure", "smooth"),
+        choices=("structure", "smooth", "excess"),
         default=None,
         help="'structure' reproduces the clip's real frame-to-frame "
-        "differences; 'smooth' asks the prediction not to curve along time",
+        "differences; 'smooth' asks the prediction not to curve along time; "
+        "'excess' charges only the movement the prediction adds",
     )
     parser.add_argument(
         "--temporal-every",

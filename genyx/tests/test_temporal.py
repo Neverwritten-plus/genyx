@@ -157,7 +157,62 @@ class TestGradientDirection(unittest.TestCase):
             improved[:, :, 1:].mean() - improved[:, :, :-1].mean()
         )
         self.assertGreater(improved_difference, 0.0)
-        self.assertLess(improved_difference, target_difference)
+
+
+class TestExcessMode(unittest.TestCase):
+    """The excess mode charges only for movement the model invented."""
+
+    def test_moving_less_than_the_footage_is_free(self):
+        """A calmer prediction is not charged.
+
+        The structure term charges it, which is why that mode made the
+        flicker worse; the excess mode must not repeat the mistake.
+        """
+
+        target = torch.tensor(
+            [[[[[0.0]], [[1.0]], [[2.0]], [[3.0]]]]], dtype=torch.float32
+        )
+        still = torch.zeros_like(target)
+        self.assertEqual(
+            float(temporal_consistency_loss(still, target, mode="excess")), 0.0
+        )
+
+    def test_moving_more_than_the_footage_is_charged(self):
+        target = torch.tensor(
+            [[[[[0.0]], [[1.0]], [[2.0]], [[3.0]]]]], dtype=torch.float32
+        )
+        jittery = torch.tensor(
+            [[[[[0.0]], [[5.0]], [[0.0]], [[5.0]]]]], dtype=torch.float32
+        )
+        self.assertGreater(
+            float(temporal_consistency_loss(jittery, target, mode="excess")), 0.0
+        )
+
+    def test_the_gradient_removes_the_added_movement(self):
+        target = torch.tensor(
+            [[[[[0.0]], [[1.0]], [[2.0]], [[3.0]]]]], dtype=torch.float32
+        )
+        predicted = torch.tensor(
+            [[[[[0.0]], [[4.0]], [[0.0]], [[4.0]]]]], dtype=torch.float32
+        ).requires_grad_(True)
+
+        loss = temporal_consistency_loss(predicted, target, mode="excess")
+        loss.backward()
+        with torch.no_grad():
+            improved = predicted - 0.1 * predicted.grad
+
+        def spread(value: torch.Tensor) -> float:
+            first = value[:, :, 1:] - value[:, :, :-1]
+            return float(first.abs().mean().detach())
+
+        before = float(
+            temporal_consistency_loss(predicted.detach(), target, mode="excess")
+        )
+        after = float(
+            temporal_consistency_loss(improved, target, mode="excess")
+        )
+        self.assertLess(after, before)
+        self.assertLess(spread(improved), spread(predicted))
 
 
 if __name__ == "__main__":

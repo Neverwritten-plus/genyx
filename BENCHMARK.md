@@ -106,7 +106,7 @@ Two things follow, and both matter for reading this report:
 * **A missing checkpoint is now an error, not a warning.** `genyx.sample`
   refuses to sample unless `--allow-random-weights` is passed, so the failure
   mode cannot be mistaken for a result again. `genyx/tests/test_paths.py`
-  pins the resolution (11 tests), and the core suite is 259 tests.
+  pins the resolution (11 tests), and the core suite is 270 tests.
 
 The web app was never affected: `genyx.runner` resolves the checkpoint
 directory from the repository root itself, and `GET /api/genyx/status` reports
@@ -364,24 +364,102 @@ which reducing flicker stops being an improvement.
 The honest conclusion is that **the flicker is a sampler problem, not a codec
 problem, and the cheapest real fix is a lower guidance scale**.
 
-**The training-level fix is now implemented, and untrained.** `genyx.temporal`
-adds a term to the diffusion loss that works on the predicted clean sample:
+The training-level fix is now implemented **and measured** (§2.3.3).
+`genyx.temporal` adds a term to the diffusion loss that works on the predicted
+clean sample:
 
 * `--temporal-mode structure` asks the prediction to reproduce the clip's
   *real* frame-to-frame differences, so movement the model invented is
   charged for;
 * `--temporal-mode smooth` asks the prediction not to *curve* along time. A
   linearly moving clip has a second difference of nearly zero and a
-  flickering one does not, so the term separates the two.
+  flickering one does not, so the term separates the two;
+* `--temporal-mode excess` charges only the movement the prediction *adds*
+  beyond the target's own movement, leaving a calmer model alone.
 
-Both are applied only where the clean-sample estimate is trustworthy — at a
+All three are applied only where the clean-sample estimate is trustworthy — at a
 high timestep that estimate is the noise divided by a small number, and
 charging the model for the structure of noise teaches it nothing.
 
 The term costs no extra forward pass (it is computed from the prediction the
-step already made), it runs in the training loop and it is pinned by 14
-tests, but **no checkpoint has been trained with it yet**: the Kaggle kernel
-that would do it is queued behind the adapter comparison.
+step already made), it runs in the training loop and it is pinned by 17
+tests. It **has** been trained and measured on this machine — the result is
+in §2.3.3, and it changed the default: `structure` was measured to be harmful
+and `excess` was added to replace it.
+
+#### 2.3.3 The temporal term, trained and measured
+
+The term was measured on this machine rather than left implemented. Four arms were resumed from the **same** step-60,000 checkpoint — same seed, same data
+order, same learning rate, same evaluation prompts and seeds — and only the
+temporal term differs:
+
+| arm | temporal term |
+|---|---|
+| `plain` | none |
+| `structure` | `--temporal-weight 0.5 --temporal-mode structure` |
+| `smooth` w0.5 | `--temporal-weight 0.5 --temporal-mode smooth` |
+| `smooth` w0.1 | `--temporal-weight 0.1 --temporal-mode smooth` |
+| `excess` | `--temporal-weight 0.5 --temporal-mode excess` |
+
+Each arm ran ~500 steps (the wall-clock budget) and was evaluated every 100
+steps by the trainer's own held-out evaluation, which is deterministic
+(`seed=1000 + index` per prompt), so the arms are paired step by step. The
+analysis is `genyx/temporal_ab.py`; the raw logs and the report are in
+[`reports/temporal_ab`](genyx/reports/temporal_ab).
+
+| comparison (vs `plain`) | flicker | motion | consistency | retrieval | CLIP |
+|---|---|---|---|---|---|
+| `structure` w0.5 | **+2.27** [+1.32, +3.21] p=0.063 | +1.28 | −0.035 | −0.03 | −0.000 |
+| `smooth` w0.5 | **−0.94** [−1.70, −0.17] p=0.077 | **−7.95** [−11.93, −2.74] p=0.046 | −0.019 | +0.02 | +0.002 |
+| `smooth` w0.1 | −0.30 [−0.82, +0.28] p=0.384 | **−7.15** p=0.015 | −0.020 p=0.045 | +0.12 | −0.002 p=0.031 |
+| `excess` w0.5 | −0.24 [−0.97, +0.40] p=0.507 | **−4.28** p=0.015 | −0.012 p=0.091 | +0.06 | −0.001 |
+
+The confidence intervals are paired cluster-bootstrap intervals over the shared
+evaluation steps; the p-values are one-sample sign-flip tests over the same
+paired steps.
+
+**The `structure` mode makes the flicker worse.** It is the wrong sign: the
+interval excludes zero, and `structure` asks the prediction to reproduce the
+clip's real frame-to-frame differences, so at these noise levels the "real"
+differences it is shown are themselves noisy and the model is taught to
+reproduce noise. Its premise — that the difference between the predicted frames
+and the target frames is the thing to regularise — only holds where the
+clean-sample estimate is good. **The mode has been removed from the default
+path and replaced.**
+
+**Every mode that reduces flicker reduces motion more.** `smooth` at weight
+0.5 removes 0.94 of flicker for 7.95 of motion; `smooth` at weight 0.1 removes
+0.30 (interval includes zero) for 7.15 of motion; `excess` removes 0.24
+(interval includes zero) for 4.28 of motion. Flicker is the standard deviation
+of the frame-to-frame difference, so it falls whenever the movement falls;
+there is no arm that decouples the two at this scale.
+
+**The `excess` mode was added because of this and it does not rescue the idea.**
+It charges only the movement the prediction *adds* — `(|pred_diff| −
+|target_diff|).clamp(min=0)²` — so a model that moves less than the footage
+is left alone. It has the mildest flicker effect and the smallest motion cost
+of the three modes, and it does not hurt the caption, but it does not beat the
+sampler-level fix either.
+
+**No mode helps the caption.** Retrieval and CLIP alignment are unchanged
+within noise in every arm, so the temporal term costs nothing in prompt
+following — it also buys nothing there.
+
+**The honest conclusion is that the training-level term does not beat the
+sampler-level fix.** Lowering the guidance scale removes 4.96 of flicker for
+3.71 of motion; the best temporal arm removes 0.94 of flicker for 7.95 of
+motion, which is a *worse* trade by a wide margin. The recommendation is
+therefore to **not** carry a temporal term into the queued GPU run until the
+term can be shown to beat the sampler trade — the code remains in place
+(`structure`, `smooth`, `excess`) and the `excess` mode is the only one
+whose premise survives the measurement, but the default stays "no term".
+
+Two caveats, both real: the arms are ~500 steps on a small corpus, so this is
+a short-run result and not a verdict on a full training run; and the flicker
+metric here is the standard deviation of the frame-to-frame difference, which
+falls together with the motion, so the two have to be read together.
+
+Artefacts: [`reports/temporal_ab`](genyx/reports/temporal_ab).
 
 ### 2.4 What it cost
 
@@ -503,7 +581,10 @@ the base model**, and GENYX Vision is not declared ready.
    checkpoint by held-out score is not the last one. The flicker is the
    sampler's, not the decoder's (§2.3.2), and a lower guidance scale removes
    most of it — but the training-level term that would remove it without
-   removing the motion is implemented and untrained.
+   removing the movement is implemented and **measured** (§2.3.3): in
+   `structure` mode it makes the flicker *worse*, and in `smooth` mode it
+   removes flicker only by removing more motion than flicker. Neither mode
+   beats the sampler-level fix.
 4. **The caption measurement rests on ten clips.** The clustered interval in
    §2.2.1 is wide because the measurement is small, and the test split holds
    only ten classes, so the chance level is 0.100 and the retrieval task is
@@ -533,13 +614,14 @@ the base model**, and GENYX Vision is not declared ready.
 2. **Replace pixel retrieval with latent caption retrieval in the clip
    benchmark.** The measurement exists (`genyx.caption_eval`); wiring it into
    `compare_checkpoints` removes a number that is currently meaningless.
-3. **Train with the temporal-consistency term.** §2.3.2 shows the flicker
-   comes from the sampler and that a lower guidance scale hides it by
-   flattening the motion. The term that removes it without flattening the
-   movement is implemented (`genyx.temporal`, `--temporal-weight
-   --temporal-mode`) but no checkpoint has been trained with it; the Kaggle
-   kernel now passes `--temporal-weight 0.5 --temporal-mode structure` and
-   is queued.
+3. **Do not carry the temporal-consistency term into a long run until it
+   beats the sampler trade.** §2.3.3 measures four paired arms: `structure`
+   makes the flicker *worse*, and every mode that lowers the flicker lowers
+   the motion with it. The term is implemented (`genyx.temporal`,
+   `--temporal-weight --temporal-mode`) and the `excess` mode was added for
+   the measurement; the queued Kaggle kernel now passes `--temporal-weight
+   0.1 --temporal-mode excess`, the mildest arm measured, so the run does not
+   flatten the model's movement.
 4. **Run the Vision comparison** the moment the GPU slot frees up:
    `python3 -m genyx_vision.compare_checkpoints --base "" --adapters step400=… --adapters step800=…`,
    then keep the adapter only if it beats the base model on prompt adherence
@@ -579,6 +661,54 @@ python3 -m genyx.quality_sweep --mitigations \
   --unet genyx/checkpoints/diffusion_last.pt \
   --steps 8 --guidance 2.0 --smooth 0.25,0.5,0.75 --prompts 8 \
   --output genyx/reports/quality_sweep/mitigations.json
+
+# the temporal-term A/B: five arms resumed from the same checkpoint
+python3 -m genyx.train_diffusion --preset cpu_base \
+  --train-dir genyx/data/extracted/UCF101_subset/train \
+  --steps 100000 --batch-size 2 --lr 2e-4 \
+  --vae genyx/checkpoints/vae_last.pt --output /tmp/ab_plain \
+  --resume genyx/checkpoints/diffusion_last.pt \
+  --max-seconds 420 --eval-every 100
+
+python3 -m genyx.train_diffusion --preset cpu_base \
+  --train-dir genyx/data/extracted/UCF101_subset/train \
+  --steps 100000 --batch-size 2 --lr 2e-4 \
+  --vae genyx/checkpoints/vae_last.pt --output /tmp/ab_temporal \
+  --resume genyx/checkpoints/diffusion_last.pt \
+  --max-seconds 420 --eval-every 100 \
+  --temporal-weight 0.5 --temporal-mode structure --temporal-every 1
+
+python3 -m genyx.train_diffusion --preset cpu_base \
+  --train-dir genyx/data/extracted/UCF101_subset/train \
+  --steps 100000 --batch-size 2 --lr 2e-4 \
+  --vae genyx/checkpoints/vae_last.pt --output /tmp/ab_smooth \
+  --resume genyx/checkpoints/diffusion_last.pt \
+  --max-seconds 420 --eval-every 100 \
+  --temporal-weight 0.5 --temporal-mode smooth --temporal-every 1
+
+python3 -m genyx.train_diffusion --preset cpu_base \
+  --train-dir genyx/data/extracted/UCF101_subset/train \
+  --steps 100000 --batch-size 2 --lr 2e-4 \
+  --vae genyx/checkpoints/vae_last.pt --output /tmp/ab_smooth01 \
+  --resume genyx/checkpoints/diffusion_last.pt \
+  --max-seconds 420 --eval-every 100 \
+  --temporal-weight 0.1 --temporal-mode smooth --temporal-every 1
+
+python3 -m genyx.train_diffusion --preset cpu_base \
+  --train-dir genyx/data/extracted/UCF101_subset/train \
+  --steps 100000 --batch-size 2 --lr 2e-4 \
+  --vae genyx/checkpoints/vae_last.pt --output /tmp/ab_excess \
+  --resume genyx/checkpoints/diffusion_last.pt \
+  --max-seconds 420 --eval-every 100 \
+  --temporal-weight 0.5 --temporal-mode excess --temporal-every 1
+
+python3 -m genyx.temporal_ab \
+  --plain genyx/reports/temporal_ab/train_plain.log \
+  --arm structure=genyx/reports/temporal_ab/train_structure.log \
+  --arm smooth=genyx/reports/temporal_ab/train_smooth.log \
+  --arm smooth_w01=genyx/reports/temporal_ab/train_smooth_w0.1.log \
+  --arm excess=genyx/reports/temporal_ab/train_excess.log \
+  --output genyx/reports/temporal_ab/report.json
 
 # the test suites
 cd honey && python3 -m unittest discover -s genyx/tests -t .

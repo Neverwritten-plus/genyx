@@ -145,7 +145,8 @@ class TrainConfig:
     temporal_weight: float = 0.0
     #: Which temporal term to use: ``structure`` asks the prediction to
     #: reproduce the real clip's frame-to-frame differences, ``smooth`` asks
-    #: it not to curve along time. See :mod:`genyx.temporal`.
+    #: it not to curve along time, and ``excess`` charges only the movement
+    #: the prediction *adds*. See :mod:`genyx.temporal`.
     temporal_mode: str = "structure"
     #: Apply the temporal term on one step in this many.
     temporal_every: int = 1
