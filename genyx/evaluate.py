@@ -77,7 +77,20 @@ def encode_latents(
     return latents
 
 
-def pick_distinct(dataset: VideoClipDataset, count: int) -> list[int]:
+def _action_key(path, caption: str) -> str:
+    """The action a clip shows, used to keep the candidate set meaningful."""
+
+    try:
+        from .data.captions import action_name
+
+        return action_name(path)
+    except Exception:
+        return caption
+
+
+def pick_distinct(
+    dataset: VideoClipDataset, count: int, clips_per_class: int = 1
+) -> list[int]:
     """Indices of videos with distinct captions, spread across the corpus.
 
     With the descriptive captions every clip has its own caption, so
@@ -85,25 +98,36 @@ def pick_distinct(dataset: VideoClipDataset, count: int) -> list[int]:
     would compare ten near-identical prompts. What the test needs is
     distinct *actions*, so the class of the filename is used when the
     dataset exposes one.
+
+    `clips_per_class` takes several clips of each action. The candidate set
+    stays one caption per action, so the chance level does not move and the
+    number of clusters — the clips, which are the unit of observation — grows.
+    That is how a ten-clip measurement becomes a thirty-clip one without
+    changing what the number means.
     """
 
-    seen: set[str] = set()
-    picked: list[int] = []
-    for index, (path, caption) in enumerate(dataset.samples):
-        key = getattr(path, "stem", caption)
-        try:
-            from .data.captions import action_name
+    if clips_per_class <= 1:
+        seen: set[str] = set()
+        picked: list[int] = []
+        for index, (path, caption) in enumerate(dataset.samples):
+            key = _action_key(path, caption)
+            if key in seen:
+                continue
+            seen.add(key)
+            picked.append(index)
+            if len(picked) == count:
+                break
+        return picked
 
-            key = action_name(path)
-        except Exception:
-            key = caption
-        if key in seen:
-            continue
-        seen.add(key)
-        picked.append(index)
-        if len(picked) == count:
+    by_class: dict[str, list[int]] = {}
+    for index, (path, caption) in enumerate(dataset.samples):
+        by_class.setdefault(_action_key(path, caption), []).append(index)
+    picked = []
+    for key in sorted(by_class):
+        picked.extend(by_class[key][:clips_per_class])
+        if len(picked) >= count:
             break
-    return picked
+    return picked[:count]
 
 
 def caption_retrieval(
@@ -119,6 +143,7 @@ def caption_retrieval(
     latent_stats: tuple[torch.Tensor, torch.Tensor] | None = None,
     normalize: bool = True,
     per_item: bool = False,
+    clips_per_class: int = 1,
 ):
     """How often the model's own loss prefers the *right* caption.
 
@@ -144,12 +169,23 @@ def caption_retrieval(
     analysis cluster on it.
     """
 
-    indices = pick_distinct(dataset, count)
+    indices = pick_distinct(dataset, count, clips_per_class)
     if len(indices) < 2:
         raise ValueError("caption retrieval needs at least two clips")
 
     items = [dataset[i] for i in indices]
     captions = [dataset.samples[i][1] for i in indices]
+    if clips_per_class > 1:
+        # Several clips of one action share one candidate caption, so the
+        # candidate set stays one caption per action and the chance level is
+        # unchanged while the number of measured clips grows.
+        class_captions: dict[str, str] = {}
+        captions = []
+        for index in indices:
+            path, caption = dataset.samples[index]
+            key = _action_key(path, caption)
+            class_captions.setdefault(key, caption)
+            captions.append(class_captions[key])
     candidates = list(dict.fromkeys(captions))
 
     if latent_stats is None and normalize:

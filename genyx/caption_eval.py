@@ -135,6 +135,7 @@ def measure(
     timesteps: tuple[int, ...],
     seeds: tuple[int, ...],
     latent_stats,
+    clips_per_class: int = 1,
 ) -> dict[str, object]:
     """Measure one checkpoint, keeping the per-clip record.
 
@@ -167,6 +168,7 @@ def measure(
                 latent_stats=latent_stats,
                 normalize=True,
                 per_item=True,
+                clips_per_class=clips_per_class,
             )
             chance = result["chance"]
             hits += result["top1"]
@@ -262,6 +264,7 @@ def run(
     baseline_path: str | None = None,
     train_root: str | None = None,
     val_root: str | None = None,
+    clips_per_class: int = 1,
 ) -> dict[str, object]:
     """Measure a checkpoint and, optionally, the untrained floor beside it."""
 
@@ -286,12 +289,14 @@ def run(
         timesteps,
         seeds,
         stats,
+        clips_per_class=clips_per_class,
     )
 
     report: dict[str, object] = {
         "unet": unet_path or "untrained",
         "data": str(data_root),
         "clips": len(measured["per_clip"]),
+        "clips_per_class": clips_per_class,
         "timesteps": list(timesteps),
         "seeds": list(seeds),
         "chance": measured["chance"],
@@ -338,6 +343,7 @@ def run(
             timesteps,
             seeds,
             stats,
+            clips_per_class=clips_per_class,
         )
         report["baseline"] = {
             "unet": baseline_path,
@@ -362,6 +368,37 @@ def run(
     return report
 
 
+def compare_reports(
+    left: dict[str, object], right: dict[str, object], resamples: int = 10000
+) -> dict[str, object]:
+    """Compare two caption-eval reports clip by clip.
+
+    Both reports have to have been measured on the same clips; the clips are
+    matched by their identity, not by their position, so a report that was
+    measured on a different corpus is refused rather than compared.
+    """
+
+    left_clips = {entry["clip"]: entry["accuracy"] for entry in left["per_clip"]}
+    right_clips = {entry["clip"]: entry["accuracy"] for entry in right["per_clip"]}
+    shared = sorted(set(left_clips) & set(right_clips))
+    if not shared:
+        raise ValueError("the two reports share no clips")
+    if set(left_clips) != set(right_clips):
+        raise ValueError(
+            "the two reports were measured on different clips; "
+            f"{len(set(left_clips) - set(right_clips))} and "
+            f"{len(set(right_clips) - set(left_clips))} clips are unshared"
+        )
+    result = paired_cluster_bootstrap(
+        [[left_clips[clip]] for clip in shared],
+        [[right_clips[clip]] for clip in shared],
+        resamples=resamples,
+        seed=0,
+    )
+    result["clips"] = len(shared)
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Measure whether a checkpoint reads its caption, with "
@@ -369,14 +406,22 @@ def main() -> None:
     )
     parser.add_argument(
         "--unet",
-        required=True,
+        default=None,
         help="the checkpoint to measure; 'untrained' measures a network with "
         "random weights, which is the floor the trained ones have to beat",
     )
     parser.add_argument("--vae", default="genyx/checkpoints/vae_last.pt")
     parser.add_argument("--preset", default="cpu_base")
-    parser.add_argument("--data", required=True, help="the corpus to measure on")
+    parser.add_argument("--data", default=None, help="the corpus to measure on")
     parser.add_argument("--count", type=int, default=10)
+    parser.add_argument(
+        "--clips-per-class",
+        type=int,
+        default=1,
+        help="how many clips of each action to measure; the candidate set stays "
+        "one caption per action, so the chance level does not change while the "
+        "number of measured clips does",
+    )
     parser.add_argument("--timesteps", default="25,50,75,100,150")
     parser.add_argument("--seeds", default="0,1,2")
     parser.add_argument("--device", default="auto")
@@ -397,8 +442,24 @@ def main() -> None:
         default=None,
         help="the validation split, to confirm the measured footage is disjoint",
     )
+    parser.add_argument(
+        "--compare",
+        default=None,
+        help="another caption-eval report to compare against, clip by clip",
+    )
+    parser.add_argument(
+        "--from-report",
+        default=None,
+        help="an existing report to use instead of measuring again, so two "
+        "measurements can be compared without paying for the model twice",
+    )
     parser.add_argument("--output", default=None, help="write the report as JSON")
     args = parser.parse_args()
+
+    if not args.from_report and not args.unet:
+        raise SystemExit("--unet is required unless --from-report is given")
+    if not args.from_report and not args.data:
+        raise SystemExit("--data is required unless --from-report is given")
 
     unet_path = None if args.unet == "untrained" else args.unet
     # "untrained" is a real measurement — a network with random weights — so
@@ -407,26 +468,43 @@ def main() -> None:
 
     # The corpus lives inside the repository, so a repository-relative path
     # is resolved the same way the checkpoint paths are.
-    data_root = str(resolve_path(args.data))
+    data_root = str(resolve_path(args.data)) if args.data else None
     train_root = str(resolve_path(args.train_root)) if args.train_root else None
     val_root = str(resolve_path(args.val_root)) if args.val_root else None
 
-    report = run(
-        unet_path=unet_path,
-        vae_path=args.vae,
-        data_root=data_root,
-        preset=args.preset,
-        count=args.count,
-        timesteps=tuple(
-            int(value) for value in args.timesteps.split(",") if value.strip()
-        ),
-        seeds=tuple(int(value) for value in args.seeds.split(",") if value.strip()),
-        device=args.device,
-        resamples=args.resamples,
-        baseline_path=baseline_path,
-        train_root=train_root,
-        val_root=val_root,
-    )
+    if args.from_report:
+        # An existing report is reused instead of measuring again, so two
+        # measurements can be compared without paying for the model twice.
+        report = json.loads(
+            Path(resolve_path(args.from_report)).read_text(encoding="utf-8")
+        )
+    else:
+        report = run(
+            unet_path=unet_path,
+            vae_path=args.vae,
+            data_root=data_root,
+            preset=args.preset,
+            count=args.count,
+            timesteps=tuple(
+                int(value) for value in args.timesteps.split(",") if value.strip()
+            ),
+            seeds=tuple(
+                int(value) for value in args.seeds.split(",") if value.strip()
+            ),
+            device=args.device,
+            resamples=args.resamples,
+            baseline_path=baseline_path,
+            train_root=train_root,
+            val_root=val_root,
+            clips_per_class=args.clips_per_class,
+        )
+
+    if args.compare:
+        other = json.loads(Path(resolve_path(args.compare)).read_text(encoding="utf-8"))
+        report["paired_vs_report"] = {
+            "other": str(args.compare),
+            **compare_reports(report, other, resamples=args.resamples),
+        }
 
     print(json.dumps(report, indent=2))
     if args.output:

@@ -1,0 +1,262 @@
+{
+  "unet": "genyx/checkpoints/diffusion_last.pt",
+  "data": "/home/user/project/honey/genyx/data/extracted/UCF101_subset/test",
+  "clips": 30,
+  "clips_per_class": 3,
+  "timesteps": [
+    25,
+    50,
+    75,
+    100,
+    150
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "chance": 0.1,
+  "independence": {
+    "data": "/home/user/project/honey/genyx/data/extracted/UCF101_subset/test",
+    "measured_groups": 30,
+    "disjoint": true,
+    "overlap": {
+      "train": [],
+      "val": []
+    }
+  },
+  "naive": {
+    "hits": 195,
+    "trials": 450,
+    "accuracy": 0.43333333333333335,
+    "binomial_p": 5.007907525746261e-75,
+    "interval_would_be": "0.433 +/- 0.023"
+  },
+  "clustered": {
+    "accuracy": 0.43333333333333335,
+    "ci_low": 0.3022222222222222,
+    "ci_high": 0.5666666666666667,
+    "ci_level": 0.95,
+    "chance": 0.1,
+    "above_chance": true,
+    "clusters": 30,
+    "observations": 450,
+    "p_value": 0.00019998000199980003,
+    "test": "one-sample sign-flip over clip accuracies",
+    "sign_test_p_value": 0.04277394525706768,
+    "clips_above_chance": 21,
+    "clips_below_chance": 9,
+    "clips_tied": 0,
+    "significant": true,
+    "resamples": 10000
+  },
+  "by_timestep": {
+    "25": {
+      "hits": 42,
+      "trials": 90,
+      "accuracy": 0.4666666666666667
+    },
+    "50": {
+      "hits": 45,
+      "trials": 90,
+      "accuracy": 0.5
+    },
+    "75": {
+      "hits": 40,
+      "trials": 90,
+      "accuracy": 0.4444444444444444
+    },
+    "100": {
+      "hits": 39,
+      "trials": 90,
+      "accuracy": 0.43333333333333335
+    },
+    "150": {
+      "hits": 29,
+      "trials": 90,
+      "accuracy": 0.32222222222222224
+    }
+  },
+  "per_clip": [
+    {
+      "clip": 0,
+      "trials": 15,
+      "accuracy": 0.06666666666666667
+    },
+    {
+      "clip": 1,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 2,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 6,
+      "trials": 15,
+      "accuracy": 0.2
+    },
+    {
+      "clip": 7,
+      "trials": 15,
+      "accuracy": 0.3333333333333333
+    },
+    {
+      "clip": 8,
+      "trials": 15,
+      "accuracy": 0.8
+    },
+    {
+      "clip": 10,
+      "trials": 15,
+      "accuracy": 0.8666666666666667
+    },
+    {
+      "clip": 11,
+      "trials": 15,
+      "accuracy": 0.8
+    },
+    {
+      "clip": 12,
+      "trials": 15,
+      "accuracy": 0.8666666666666667
+    },
+    {
+      "clip": 17,
+      "trials": 15,
+      "accuracy": 0.4
+    },
+    {
+      "clip": 18,
+      "trials": 15,
+      "accuracy": 0.7333333333333333
+    },
+    {
+      "clip": 19,
+      "trials": 15,
+      "accuracy": 1.0
+    },
+    {
+      "clip": 26,
+      "trials": 15,
+      "accuracy": 0.5333333333333333
+    },
+    {
+      "clip": 27,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 28,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 30,
+      "trials": 15,
+      "accuracy": 0.6
+    },
+    {
+      "clip": 31,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 32,
+      "trials": 15,
+      "accuracy": 0.26666666666666666
+    },
+    {
+      "clip": 39,
+      "trials": 15,
+      "accuracy": 0.9333333333333333
+    },
+    {
+      "clip": 40,
+      "trials": 15,
+      "accuracy": 1.0
+    },
+    {
+      "clip": 41,
+      "trials": 15,
+      "accuracy": 0.8666666666666667
+    },
+    {
+      "clip": 49,
+      "trials": 15,
+      "accuracy": 0.4666666666666667
+    },
+    {
+      "clip": 50,
+      "trials": 15,
+      "accuracy": 0.2
+    },
+    {
+      "clip": 51,
+      "trials": 15,
+      "accuracy": 0.13333333333333333
+    },
+    {
+      "clip": 60,
+      "trials": 15,
+      "accuracy": 0.8
+    },
+    {
+      "clip": 61,
+      "trials": 15,
+      "accuracy": 0.7333333333333333
+    },
+    {
+      "clip": 62,
+      "trials": 15,
+      "accuracy": 0.4
+    },
+    {
+      "clip": 66,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 67,
+      "trials": 15,
+      "accuracy": 0.0
+    },
+    {
+      "clip": 68,
+      "trials": 15,
+      "accuracy": 0.0
+    }
+  ],
+  "baseline": {
+    "unet": "untrained",
+    "naive_accuracy": 0.10444444444444445,
+    "clustered": {
+      "accuracy": 0.10444444444444445,
+      "ci_low": 0.042222222222222223,
+      "ci_high": 0.17777777777777778,
+      "ci_level": 0.95,
+      "chance": 0.1,
+      "above_chance": false,
+      "clusters": 30,
+      "observations": 450,
+      "p_value": 0.9297070292970703,
+      "test": "one-sample sign-flip over clip accuracies",
+      "sign_test_p_value": 0.04277394525706768,
+      "clips_above_chance": 9,
+      "clips_below_chance": 21,
+      "clips_tied": 0,
+      "significant": false,
+      "resamples": 10000
+    }
+  },
+  "paired_vs_baseline": {
+    "estimate": 0.3288888888888889,
+    "low": 0.17333333333333337,
+    "high": 0.48444444444444457,
+    "resamples": 10000,
+    "clusters": 30,
+    "excludes_zero": true
+  }
+}

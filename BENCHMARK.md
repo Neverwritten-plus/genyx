@@ -106,7 +106,7 @@ Two things follow, and both matter for reading this report:
 * **A missing checkpoint is now an error, not a warning.** `genyx.sample`
   refuses to sample unless `--allow-random-weights` is passed, so the failure
   mode cannot be mistaken for a result again. `genyx/tests/test_paths.py`
-  pins the resolution (11 tests), and the core suite is 270 tests.
+  pins the resolution (11 tests), and the core suite is 277 tests.
 
 The web app was never affected: `genyx.runner` resolves the checkpoint
 directory from the repository root itself, and `GET /api/genyx/status` reports
@@ -211,6 +211,74 @@ The test split contains only **ten classes** (the UCF-101 subset's test half),
 so the retrieval task has ten candidate captions and chance is exactly 0.100.
 That is a small measurement. The intervals above are wide because the
 measurement is small, not because the statistics are conservative.
+
+#### 2.2.2 The same measurement on three times as many clips
+
+Ten clips is the number the measurement was born with, because the retrieval
+test needs **distinct actions** in its candidate set: one caption per action,
+or the test would be comparing near-identical prompts. `genyx.evaluate` now
+takes several clips of each action (`--clips-per-class`), which widens the
+measurement without touching the candidate set — the chance level stays at
+0.100 and only the number of measured clips grows.
+
+```bash
+python3 -m genyx.caption_eval \
+  --unet genyx/checkpoints/diffusion_last.pt \
+  --data genyx/data/extracted/UCF101_subset/test \
+  --count 30 --clips-per-class 3 --timesteps 25,50,75,100,150 --seeds 0,1,2 \
+  --train-root genyx/data/extracted/UCF101_subset/train \
+  --val-root genyx/data/extracted/UCF101_subset/val \
+  --baseline untrained \
+  --output genyx/reports/caption_eval/step060000_test_30clips.json
+```
+
+30 clips × 5 timesteps × 3 seeds = 450 trials, chance = 0.100:
+
+| | hits | accuracy | naive interval | clustered 95% CI | clustered p | sign-test p | significant |
+|---|---|---|---|---|---|---|---|
+| step60k | 195 / 450 | 0.433 | 0.433 ± 0.023 | **[0.302, 0.567]** | **0.0002** | 0.043 | yes |
+| step9615 | 93 / 450 | 0.207 | 0.207 ± 0.018 | [0.100, 0.331] | 0.086 | 0.362 | no |
+| untrained | 47 / 450 | 0.104 | 0.104 ± 0.014 | [0.000, 0.253] | 0.930 | — | no |
+
+**The paired comparison against the untrained control now excludes zero**:
++0.329 [+0.173, +0.484] over 30 clips. With ten clips the same comparison was
++0.273 [−0.067, +0.593] — the right sign, but an interval that touched zero.
+The three-times-larger measurement is what turns "the trained checkpoint reads
+its caption better than a random network" from an unfalsifiable hint into a
+result.
+
+**The paired comparison between the two checkpoints now excludes zero too**:
+step60k − step9615 = +0.227 [+0.027, +0.409] on the same 30 clips and the
+same seeds. At ten clips the same comparison was +0.247 [−0.107, +0.573] —
+the right sign with an interval that covered zero. The wider measurement
+therefore also settles *which* checkpoint reads its caption better, which the
+narrower one could not.
+
+```bash
+# the paired comparison between two measurements, without measuring again
+python3 -m genyx.caption_eval \
+  --from-report genyx/reports/caption_eval/step009615_test_30clips.json \
+  --compare genyx/reports/caption_eval/step060000_test_30clips.json
+```
+
+The accuracy itself barely moved (0.427 → 0.433) — the estimate was already
+in the right place — but the interval is a third narrower and the p-value
+moved from 0.045 to 0.0002, because the unit of observation is now thirty
+clips rather than ten.
+
+| timestep | 25 | 50 | 75 | 100 | 150 |
+|---|---|---|---|---|---|
+| accuracy | 0.467 | 0.500 | 0.444 | 0.433 | 0.322 |
+
+The conditioning weakens as the noise grows, which is what it should do: at
+timestep 150 the clip is nearly all noise and the caption has little to bite
+on.
+
+**What this does not settle.** The corpus is a ten-class UCF-101 subset, the
+candidate set is ten captions wide, and the number of *classes* — not the
+number of clips — is what bounds how sharp this test can get. Thirty clips of
+ten actions is a better measurement than ten clips of ten actions; a
+hundred-action corpus would be a better one still.
 
 
 ### 2.3 The 32-prompt clip benchmark
@@ -626,9 +694,11 @@ the base model**, and GENYX Vision is not declared ready.
    `python3 -m genyx_vision.compare_checkpoints --base "" --adapters step400=… --adapters step800=…`,
    then keep the adapter only if it beats the base model on prompt adherence
    *and* temporal consistency.
-5. **Enlarge the caption measurement.** Ten clips and ten classes cannot
-   settle a question; the corpus needs a larger held-out half before the
-   intervals in §2.2.1 become narrow enough to choose a checkpoint on.
+5. **Widen the caption measurement further.** §2.2.2 widened it from ten
+   clips to thirty and the paired comparison against the untrained control
+   now excludes zero, but ten *classes* is still the bound: the candidate set
+   is ten captions wide and no number of clips of those ten actions makes it
+   sharper. The corpus needs more classes, not more clips.
 6. **Train Core on the T4** (the queued kernel) rather than on the CPU, and
    let the early-stopping decide the step count instead of a fixed 60,000.
 
@@ -651,6 +721,16 @@ python3 -m genyx.caption_eval \
   --val-root genyx/data/extracted/UCF101_subset/val \
   --baseline untrained \
   --output genyx/reports/caption_eval/step060000_test.json
+
+# the same measurement on three times as many clips
+python3 -m genyx.caption_eval \
+  --unet genyx/checkpoints/diffusion_last.pt \
+  --data genyx/data/extracted/UCF101_subset/test \
+  --count 30 --clips-per-class 3 --timesteps 25,50,75,100,150 --seeds 0,1,2 \
+  --train-root genyx/data/extracted/UCF101_subset/train \
+  --val-root genyx/data/extracted/UCF101_subset/val \
+  --baseline untrained \
+  --output genyx/reports/caption_eval/step060000_test_30clips.json
 
 # native resolution, and the flicker mitigations
 python3 -m genyx.quality_sweep --unet genyx/checkpoints/diffusion_last.pt \
