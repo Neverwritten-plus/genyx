@@ -75,6 +75,43 @@ The like-for-like reruns before the fix are kept, so the improvement is
 checkable: [`reports/core_checkpoints_32_before_fix_rerun`](genyx/reports/core_checkpoints_32_before_fix_rerun)
 and [`reports/core_checkpoints_32`](genyx/reports/core_checkpoints_32).
 
+### 1.2 A sixth bug: the command line sampled random weights
+
+`python -m genyx.sample` resolved its default checkpoints to
+`genyx/genyx/checkpoints/…` — the package name was applied twice — so the
+files were not found. The sampler warned about it and **carried on with random
+weights**, and the result was RGB noise, which reads convincingly as "the model
+is broken".
+
+What the bug actually was:
+
+```
+$ python -m genyx.sample --prompt "a person applies eye makeup with a brush" ...
+[genyx] WARNING: no VAE checkpoint at .../genyx/genyx/checkpoints/vae_last.pt, using random weights
+[genyx] WARNING: no diffusion checkpoint at .../genyx/genyx/checkpoints/diffusion_last.pt, using random weights
+```
+
+With the path fixed, the same command loads the VAE at step 4,000 and the
+diffusion U-Net at step 60,000 and produces a blurry but coherent scene
+instead of noise.
+
+Two things follow, and both matter for reading this report:
+
+* **The measurements in this report were never affected.** The evaluation
+  tools take their checkpoint paths as repository-relative arguments
+  (`genyx/checkpoints/diffusion_last.pt`) and were run from the repository
+  root, so they loaded the real weights all along. The bug was in the
+  *defaults*, which is why it hid: the scripts that produced the numbers were
+  invoked with explicit paths.
+* **A missing checkpoint is now an error, not a warning.** `genyx.sample`
+  refuses to sample unless `--allow-random-weights` is passed, so the failure
+  mode cannot be mistaken for a result again. `genyx/tests/test_paths.py`
+  pins the resolution (11 tests), and the core suite is 259 tests.
+
+The web app was never affected: `genyx.runner` resolves the checkpoint
+directory from the repository root itself, and `GET /api/genyx/status` reports
+`diffusionCheckpointPath` as the real file.
+
 ---
 
 ## 2. GENYX Core
