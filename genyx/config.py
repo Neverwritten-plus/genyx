@@ -459,9 +459,30 @@ def gpu_colab() -> Config:
     )
 
 
+def cpu_hires() -> Config:
+    """The `cpu_base` architecture, trained at twice the resolution.
+
+    The architecture is identical to `cpu_base` — same channels, same
+    down-sampling, same attention levels — so the 64x64 checkpoints load into
+    it unchanged. Only the *data* resolution differs, which is the point: the
+    question this preset answers is whether a model that was trained at 64x64
+    can be trained at 128x128, not whether a bigger model is needed.
+
+    Everything convolutional in the pipeline is resolution-agnostic, so the
+    VAE encodes 128x128 into an 8x8 latent grid and the U-Net works on it.
+    """
+
+    config = cpu_base()
+    config.name = "genyx_cpu_hires"
+    config.data = dataclasses.replace(config.data, resolution=128)
+    config.train = dataclasses.replace(config.train, batch_size=2, max_steps=100000)
+    return config
+
+
 PRESETS = {
     "cpu_tiny": cpu_tiny,
     "cpu_base": cpu_base,
+    "cpu_hires": cpu_hires,
     "gpu_base": gpu_base,
     "gpu_colab": gpu_colab,
 }

@@ -376,6 +376,33 @@ That is the important negative result. Higher resolution does not make the
 model read the prompt better; it makes the pictures sharper, and the picture
 is not what the caption problem is limited by.
 
+**Training at 128×128 — started, and then stopped by the sandbox.** The
+sampling sweep says nothing about whether the model can be *trained* above
+64×64, so a `cpu_hires` preset was added: the `cpu_base` architecture
+unchanged — same channels, same down-sampling, same attention levels — with
+the data resolution doubled, so the 64×64 checkpoints load into it as they
+are. The run resumed from step 60,000 and trained:
+
+| step | 60025 | 60050 | 60100 | 60150 | 60200 | 60250 | 60300 | 60350 | 60375 |
+|---|---|---|---|---|---|---|---|---|---|
+| loss | 0.494 | 0.219 | 0.234 | 0.245 | 0.276 | 0.231 | 0.241 | 0.208 | 0.245 |
+
+**It trains.** The loss falls immediately and then sits in the same band it
+occupies at 64×64 (the absolute value is higher because a 128×128 clip has
+four times the pixels to predict), the 64×64 checkpoint's weights are usable
+at the larger grid without any surgery, and nothing in the pipeline is
+resolution-bound. The full curve is in
+[`reports/hires128`](genyx/reports/hires128).
+
+**It cannot be finished on this machine.** The run was killed twice by the
+sandbox's memory watchdog — once during the trainer's own evaluation, which
+samples clips at 128×128, and once during plain training at step 60,375. The
+64×64 training run on the same box is stable for hours. The honest conclusion
+is that **training above 64×64 is a GPU-scale job**, and it belongs in the
+queued Kaggle kernel rather than in this sandbox.
+
+Artefacts: [`reports/hires128`](genyx/reports/hires128).
+
 #### 2.3.2 Temporal flickering — where it comes from, and what reduces it
 
 Flicker is the standard deviation of the difference between neighbouring
@@ -678,7 +705,8 @@ the base model**, and GENYX Vision is not declared ready.
    128×128 without failing, but the checkpoint was trained at 64×64, and
    prompt alignment does not improve merely by sampling larger — the model
    has to be *trained* larger. This is a training-compute problem, not an
-   architecture one.
+   architecture one: the 128×128 training run starts and trains cleanly
+   (§2.3.1), and the sandbox's memory watchdog kills it. It needs the T4.
 2. **Replace pixel retrieval with latent caption retrieval in the clip
    benchmark.** The measurement exists (`genyx.caption_eval`); wiring it into
    `compare_checkpoints` removes a number that is currently meaningless.
