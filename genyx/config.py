@@ -138,6 +138,17 @@ class TrainConfig:
     caption_binding_margin: float = 0.0
     #: Apply the caption-ranking loss on one step in this many.
     caption_binding_every: int = 4
+    #: How much weight the temporal-consistency term carries against the
+    #: diffusion loss. Zero turns it off. The term costs no extra forward
+    #: pass — it is computed from the prediction the step already made — so
+    #: it can be applied to every step.
+    temporal_weight: float = 0.0
+    #: Which temporal term to use: ``structure`` asks the prediction to
+    #: reproduce the real clip's frame-to-frame differences, ``smooth`` asks
+    #: it not to curve along time. See :mod:`genyx.temporal`.
+    temporal_mode: str = "structure"
+    #: Apply the temporal term on one step in this many.
+    temporal_every: int = 1
     #: How often the held-out evaluation runs. Zero disables it, which is
     #: what the short CPU presets do: the evaluation samples video and
     #: costs more than a training step.

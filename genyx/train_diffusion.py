@@ -19,6 +19,8 @@ import torch
 from torch.utils.data import DataLoader
 
 from .caption_binding import binding_accuracy, caption_binding_loss
+from .temporal import CLIP_RANGE as TEMPORAL_CLIP_RANGE
+from .temporal import temporal_consistency_loss
 from .models.latent_stats import (
     DEFAULT_STATS_PATH as LATENT_STATS_PATH,
     fit_latent_stats,
@@ -50,6 +52,12 @@ from .training_reliability import CheckpointStore, LossGuard, rng_state
 from .training_monitor import BestCheckpoint, EarlyStopper
 from .eval_session import evaluate, score_of
 from .metrics import ClipAligner
+
+#: The clean-sample estimate is only used where the signal survives the
+#: noise. Below this much signal the estimate is mostly noise divided by a
+#: small number, and the temporal term would be charging the model for the
+#: structure of noise.
+TEMPORAL_MIN_SIGNAL = 0.1
 
 
 def _read_monitor_state(path: Path) -> dict | None:
@@ -383,6 +391,26 @@ def main() -> None:
         help="apply the caption-ranking loss every N steps",
     )
     parser.add_argument(
+        "--temporal-weight",
+        type=float,
+        default=None,
+        help="weight of the temporal-consistency loss that removes the "
+        "flicker without removing the motion",
+    )
+    parser.add_argument(
+        "--temporal-mode",
+        choices=("structure", "smooth"),
+        default=None,
+        help="'structure' reproduces the clip's real frame-to-frame "
+        "differences; 'smooth' asks the prediction not to curve along time",
+    )
+    parser.add_argument(
+        "--temporal-every",
+        type=int,
+        default=None,
+        help="apply the temporal-consistency loss every N steps",
+    )
+    parser.add_argument(
         "--cache-latents",
         dest="cache_latents",
         action=argparse.BooleanOptionalAction,
@@ -446,6 +474,12 @@ def main() -> None:
         cfg.train.caption_binding_margin = args.caption_binding_margin
     if args.caption_binding_every is not None:
         cfg.train.caption_binding_every = args.caption_binding_every
+    if args.temporal_weight is not None:
+        cfg.train.temporal_weight = args.temporal_weight
+    if args.temporal_mode is not None:
+        cfg.train.temporal_mode = args.temporal_mode
+    if args.temporal_every is not None:
+        cfg.train.temporal_every = args.temporal_every
     if args.cache_latents is not None:
         cfg.data.cache_latents = args.cache_latents
     if args.eval_every is not None:
@@ -645,6 +679,8 @@ def main() -> None:
     binding_count = 0
     binding_acc_sum = 0.0
     binding_acc_count = 0
+    temporal_sum = 0.0
+    temporal_count = 0
     accum = max(1, cfg.train.grad_accum)
     done = False
     while not done:
@@ -735,6 +771,41 @@ def main() -> None:
                     )
                     binding_value = float(binding.detach())
 
+                # The temporal-consistency term. It works on the *predicted
+                # clean sample*, which the step already has: the noise
+                # prediction is turned back into x0 and compared with the
+                # real clip's frame-to-frame structure. The flicker in a
+                # sampled clip is the model's own, so the fix belongs here
+                # rather than in the sampler, where it can only be hidden by
+                # flattening the motion.
+                temporal_value = 0.0
+                apply_temporal = (
+                    cfg.train.temporal_weight > 0
+                    and cfg.train.temporal_every > 0
+                    and step % cfg.train.temporal_every == 0
+                )
+                if apply_temporal:
+                    predicted_x0 = diffusion.predict_x0_from_eps(
+                        x_t, t, model_out
+                    ).clamp(-TEMPORAL_CLIP_RANGE, TEMPORAL_CLIP_RANGE)
+                    per_sample = temporal_consistency_loss(
+                        predicted_x0,
+                        latents,
+                        mode=cfg.train.temporal_mode,
+                        reduction="none",
+                    )
+                    # The clean-sample estimate only holds together when
+                    # there is signal in it. At a high timestep it is mostly
+                    # the noise divided by a small number, and charging the
+                    # model for the structure of noise teaches it nothing.
+                    reliable = diffusion.alphas_cumprod[t] > TEMPORAL_MIN_SIGNAL
+                    if bool(reliable.any()):
+                        temporal = per_sample[reliable].mean()
+                        loss = loss + (
+                            cfg.train.temporal_weight * temporal / accum
+                        )
+                        temporal_value = float(temporal.detach())
+
                 # The noise-prediction error on its own. The total loss also
                 # carries the caption-ranking term, so logging the total
                 # under the name "mse" hides the quantity people actually
@@ -776,6 +847,10 @@ def main() -> None:
                 binding_sum += binding_value
                 binding_count += 1
 
+            if temporal_value:
+                temporal_sum += temporal_value
+                temporal_count += 1
+
             # The accuracy is the training-time version of the retrieval
             # measurement: the share of clips whose own caption explains the
             # noise better than another clip's caption.
@@ -804,6 +879,11 @@ def main() -> None:
                 if binding_acc_count:
                     extra += (
                         f" binding_acc={binding_acc_sum / binding_acc_count:.2f}"
+                    )
+                if temporal_count:
+                    extra += (
+                        f" temporal={temporal_sum / temporal_count:.4f}"
+                        f" ({temporal_count} applied)"
                     )
                 print(
                     f"[genyx] step {step}/{cfg.train.max_steps} "
