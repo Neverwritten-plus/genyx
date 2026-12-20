@@ -48,6 +48,7 @@ from .config import get_config
 from .diffusion.schedule import GaussianDiffusion
 from .evaluate import caption_retrieval, resolve_latent_stats
 from .models.text_encoder import TextEncoder
+from .paths import resolve_path
 from .sample import build_unet, build_vae, checkpoint_config, load_weights
 from .stats import cluster_bootstrap, paired_cluster_bootstrap, summarise
 from .train_utils import pick_device, seed_everything
@@ -208,6 +209,14 @@ def load_models(
     device: str,
 ):
     """Build the models and the diffusion schedule for a checkpoint."""
+
+    # The paths are repository-relative ("genyx/checkpoints/vae_last.pt").
+    # They are resolved against the repository as well as the working
+    # directory, so the tools work from anywhere and never quietly fall back
+    # to random weights.
+    vae_path = str(resolve_path(vae_path))
+    if unet_path is not None and unet_path != "untrained":
+        unet_path = str(resolve_path(unet_path))
 
     cfg = get_config(preset)
     vae_cfg = checkpoint_config(vae_path)
@@ -396,10 +405,16 @@ def main() -> None:
     # it is passed through as a name rather than turned into "no baseline".
     baseline_path = args.baseline or None
 
+    # The corpus lives inside the repository, so a repository-relative path
+    # is resolved the same way the checkpoint paths are.
+    data_root = str(resolve_path(args.data))
+    train_root = str(resolve_path(args.train_root)) if args.train_root else None
+    val_root = str(resolve_path(args.val_root)) if args.val_root else None
+
     report = run(
         unet_path=unet_path,
         vae_path=args.vae,
-        data_root=args.data,
+        data_root=data_root,
         preset=args.preset,
         count=args.count,
         timesteps=tuple(
@@ -409,8 +424,8 @@ def main() -> None:
         device=args.device,
         resamples=args.resamples,
         baseline_path=baseline_path,
-        train_root=args.train_root,
-        val_root=args.val_root,
+        train_root=train_root,
+        val_root=val_root,
     )
 
     print(json.dumps(report, indent=2))

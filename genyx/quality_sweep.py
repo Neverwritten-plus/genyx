@@ -50,6 +50,7 @@ from .config import get_config
 from .eval_session import build_eval_prompts, sample_frames
 from .evaluate import resolve_latent_stats
 from .metrics import ClipAligner, temporal_consistency, visual_quality
+from .paths import resolve_path
 from .sample import decode_latents
 from .stats import cluster_bootstrap
 
@@ -488,6 +489,9 @@ def main() -> None:
     args = parser.parse_args()
 
     unet_path = None if args.unet == "untrained" else args.unet
+    # The corpus lives inside the repository, so a repository-relative path
+    # is resolved the same way the checkpoint paths are.
+    data_root = str(resolve_path(args.data))
 
     if args.mitigations:
         report = run_mitigations(
@@ -498,7 +502,7 @@ def main() -> None:
             guidance=float(args.guidance.split(",")[0]),
             prompts=args.prompts,
             device=args.device,
-            data_root=args.data,
+            data_root=data_root,
             smooth_weights=tuple(
                 float(value) for value in args.smooth.split(",") if value.strip()
             ),
@@ -520,7 +524,7 @@ def main() -> None:
             ),
             prompts=args.prompts,
             device=args.device,
-            data_root=args.data,
+            data_root=data_root,
         )
 
     print(json.dumps(report, indent=2))
