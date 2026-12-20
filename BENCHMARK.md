@@ -325,9 +325,26 @@ loss of 12.41. That is a picture that barely moves, which is the point at
 which reducing flicker stops being an improvement.
 
 The honest conclusion is that **the flicker is a sampler problem, not a codec
-problem, and the cheapest real fix is a lower guidance scale**. The training
-fix — a temporal-consistency term in the loss — is still untried and is the
-only one that would remove the flicker without removing the motion.
+problem, and the cheapest real fix is a lower guidance scale**.
+
+**The training-level fix is now implemented, and untrained.** `genyx.temporal`
+adds a term to the diffusion loss that works on the predicted clean sample:
+
+* `--temporal-mode structure` asks the prediction to reproduce the clip's
+  *real* frame-to-frame differences, so movement the model invented is
+  charged for;
+* `--temporal-mode smooth` asks the prediction not to *curve* along time. A
+  linearly moving clip has a second difference of nearly zero and a
+  flickering one does not, so the term separates the two.
+
+Both are applied only where the clean-sample estimate is trustworthy — at a
+high timestep that estimate is the noise divided by a small number, and
+charging the model for the structure of noise teaches it nothing.
+
+The term costs no extra forward pass (it is computed from the prediction the
+step already made), it runs in the training loop and it is pinned by 14
+tests, but **no checkpoint has been trained with it yet**: the Kaggle kernel
+that would do it is queued behind the adapter comparison.
 
 ### 2.4 What it cost
 
@@ -448,7 +465,8 @@ the base model**, and GENYX Vision is not declared ready.
 3. **GENYX Core flickers more at 60,000 steps than at 9,615.** The best
    checkpoint by held-out score is not the last one. The flicker is the
    sampler's, not the decoder's (§2.3.2), and a lower guidance scale removes
-   most of it — but the training-level fix is untried.
+   most of it — but the training-level term that would remove it without
+   removing the motion is implemented and untrained.
 4. **The caption measurement rests on ten clips.** The clustered interval in
    §2.2.1 is wide because the measurement is small, and the test split holds
    only ten classes, so the chance level is 0.100 and the retrieval task is
@@ -478,10 +496,13 @@ the base model**, and GENYX Vision is not declared ready.
 2. **Replace pixel retrieval with latent caption retrieval in the clip
    benchmark.** The measurement exists (`genyx.caption_eval`); wiring it into
    `compare_checkpoints` removes a number that is currently meaningless.
-3. **Add a temporal-consistency term to the diffusion loss.** §2.3.2 shows
-   the flicker comes from the sampler and that a lower guidance scale hides
-   it by flattening the motion. Only a training-level fix removes the
-   flicker without removing the movement.
+3. **Train with the temporal-consistency term.** §2.3.2 shows the flicker
+   comes from the sampler and that a lower guidance scale hides it by
+   flattening the motion. The term that removes it without flattening the
+   movement is implemented (`genyx.temporal`, `--temporal-weight
+   --temporal-mode`) but no checkpoint has been trained with it; the Kaggle
+   kernel now passes `--temporal-weight 0.5 --temporal-mode structure` and
+   is queued.
 4. **Run the Vision comparison** the moment the GPU slot frees up:
    `python3 -m genyx_vision.compare_checkpoints --base "" --adapters step400=… --adapters step800=…`,
    then keep the adapter only if it beats the base model on prompt adherence
