@@ -73,6 +73,13 @@ def default_path(value: str) -> str:
     ``genyx/checkpoints/vae_last.pt`` which only resolved when the process
     happened to be started from the repository root.  They are now anchored
     to the package, so ``python -m genyx.sample`` works from anywhere.
+
+    The first element names the package that owns the path: ``genyx`` and
+    ``honey`` both point at the Core package, ``genyx_vision`` and
+    ``honey_vision`` at the Vision package.  A path that starts with the
+    package name is therefore resolved *inside* that package, not next to
+    it — ``genyx/checkpoints/vae_last.pt`` is
+    ``<repo>/genyx/checkpoints/vae_last.pt``, not ``<repo>/genyx/genyx/…``.
     """
 
     path = Path(value)
@@ -88,6 +95,14 @@ def default_path(value: str) -> str:
             base = legacy if legacy.exists() else REPO_ROOT / RENAMED_DIRECTORIES[head]
             return str(base.joinpath(*parts[1:]))
         return str(PACKAGE_DIR.joinpath(*parts[1:]))
+    if head == "genyx":
+        return str(PACKAGE_DIR.joinpath(*parts[1:]))
+    if head == "genyx_vision":
+        base = REPO_ROOT / "genyx_vision"
+        legacy = REPO_ROOT / "honey_vision"
+        if not base.exists() and legacy.exists():
+            base = legacy
+        return str(base.joinpath(*parts[1:]))
     return str(PACKAGE_DIR / path)
 
 

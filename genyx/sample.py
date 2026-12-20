@@ -292,6 +292,11 @@ def main() -> None:
     )
     parser.add_argument("--no-ema", action="store_true", help="use raw weights, not EMA")
     parser.add_argument(
+        "--allow-random-weights",
+        action="store_true",
+        help="sample even when a checkpoint is missing (the output is noise)",
+    )
+    parser.add_argument(
         "--ema-weight",
         type=float,
         default=1.0,
@@ -324,6 +329,19 @@ def main() -> None:
 
     vae = build_vae(cfg, device).eval()
     unet = build_unet(cfg, device).eval()
+
+    missing = [
+        label
+        for label, path in (("VAE", args.vae), ("diffusion U-Net", args.unet))
+        if not Path(path).exists()
+    ]
+    if missing and not args.allow_random_weights:
+        raise SystemExit(
+            "[genyx] no checkpoint found for: "
+            + ", ".join(missing)
+            + ". Sampling with random weights produces coloured noise, not a "
+            "clip. Pass --allow-random-weights if that is what you want."
+        )
 
     if Path(args.vae).exists():
         step = load_weights(vae, args.vae, device, use_ema=not args.no_ema, ema_weight=args.ema_weight)
