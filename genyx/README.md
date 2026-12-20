@@ -101,8 +101,12 @@ genyx/
   train_vae.py         stage-1 training
   train_diffusion.py   stage-2 training
   sample.py            text -> video sampling CLI
-  evaluate.py          measures how much the model actually uses the prompt
+  evaluate.py            measures how much the model actually uses the prompt
   evaluate_vae.py      measures how well the autoencoder reconstructs frames
+  caption_eval.py      caption retrieval on an independent split, clustered
+  stats.py             cluster bootstrap, sign-flip and sign tests
+  quality_sweep.py     resolution sweep and the flicker/mitigation grid
+  temporal.py          temporal-consistency loss used during training
   runner.py            CLI the Next.js route talks to (status + sample)
   scripts/
     train_pipeline.sh  VAE then diffusion, unattended, on CPU
@@ -245,6 +249,26 @@ going.
 The term costs a second forward and backward pass, so it is applied to every
 `--caption-binding-every` steps rather than to all of them.
 
+### Keeping the clip steady over time
+
+A diffusion model samples each frame close to independently, so a clip can
+shimmer: neighbouring frames disagree about texture even when the scene should
+be nearly static. `genyx/temporal.py` adds a loss that penalises it, and
+`train_diffusion.py` can apply it:
+
+```bash
+python3 -m genyx.train_diffusion --preset cpu_base --vae genyx/checkpoints/vae_last.pt \
+    --temporal-weight 0.5 --temporal-mode structure
+```
+
+`structure` compares the predicted frame-to-frame differences with the real
+ones, so the clip is asked to move the way the footage moves. `smooth`
+penalises the curvature along time instead, which asks for a steadier clip at
+the cost of less motion. The term is applied only where the noise level still
+carries signal (`alphas_cumprod[t] > 0.1`), the target is clamped to ±8 so a
+single noisy batch cannot dominate the loss, and the trainer logs the term so
+the run can be judged while it is going.
+
 ## Evaluating
 
 ```bash
@@ -281,6 +305,39 @@ clip. The result is a retrieval score (how often the clip's own caption wins)
 rather than a loss difference. A loss difference can stay near zero even for a
 model that reads the caption, because at high noise the latent already carries
 most of the information; the retrieval score cannot be fooled that way.
+
+### Measuring with confidence intervals
+
+The retrieval score above is one number from one pass. `genyx/caption_eval.py`
+runs the same measurement on a held-out split and reports it with an interval
+that respects how the data is grouped: several trials can come from the same
+clip, and treating them as independent would make the interval far too narrow.
+
+```bash
+python3 -m genyx.caption_eval --unet genyx/checkpoints/diffusion_last.pt \
+    --split test --trials 5
+```
+
+The result is written to `genyx/reports/caption_eval/`. `genyx/stats.py` holds
+the statistics it uses — a cluster bootstrap over clips, a paired cluster
+bootstrap for two checkpoints on the same clips, and exact sign-flip and sign
+tests for the paired comparisons.
+
+### Resolution and flicker
+
+`genyx/quality_sweep.py` measures the two things that change how the output
+feels, and writes the numbers to `genyx/reports/quality_sweep/`:
+
+```bash
+python3 -m genyx.quality_sweep resolution
+python3 -m genyx.quality_sweep flicker --mitigations
+```
+
+The resolution sweep samples the same prompts at several native resolutions
+and reports flicker, motion and CLIP alignment for each. The flicker mode
+compares the baseline sampler against mitigations — lower guidance, latent
+smoothing and more steps — and reports the *paired* difference on each
+prompt, so the cost of a mitigation in motion is visible next to what it buys.
 
 ## Sampling
 
