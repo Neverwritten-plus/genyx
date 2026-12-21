@@ -142,7 +142,7 @@ export async function GET(request: Request) {
     return json({ error: "Which render?" }, 400);
   }
 
-  const job = getRenderJob(id);
+  const job = await getRenderJob(id);
   if (!job) {
     return json({ error: "That render is no longer known to the studio." }, 404);
   }

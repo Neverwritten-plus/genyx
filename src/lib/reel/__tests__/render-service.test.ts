@@ -21,6 +21,7 @@ import {
   clearRenderJobs,
   getRenderJob,
   listRenderJobs,
+  readPersistedJobs,
   readRenderOutput,
   startRender,
 } from "@/lib/reel/server/render-service";
@@ -88,11 +89,11 @@ async function waitForState(
 ): Promise<string> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    const job = getRenderJob(id);
+    const job = await getRenderJob(id);
     if (job && wanted.includes(job.state)) return job.state;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  return getRenderJob(id)?.state ?? "unknown";
+  return (await getRenderJob(id))?.state ?? "unknown";
 }
 
 afterAll(async () => {
@@ -113,7 +114,7 @@ describe("the server render service", () => {
     const state = await waitForState(job.id, ["completed", "failed"]);
     expect(state).toBe("completed");
 
-    const finished = getRenderJob(job.id);
+    const finished = await getRenderJob(job.id);
     expect(finished?.progress).toBe(1);
     expect(finished?.duration).toBeCloseTo(1, 1);
     expect(finished?.bytes).toBeGreaterThan(0);
@@ -135,7 +136,7 @@ describe("the server render service", () => {
 
     const cancelled = await cancelRenderJob(job.id);
     expect(cancelled).toBe(true);
-    expect(getRenderJob(job.id)?.state).toBe("cancelled");
+    expect((await getRenderJob(job.id))?.state).toBe("cancelled");
 
     // The folder the render worked in, and every file in it, is gone.
     expect(existsSync(path.join(ROOT, job.id))).toBe(false);
@@ -144,11 +145,11 @@ describe("the server render service", () => {
     expect(await cancelRenderJob(job.id)).toBe(false);
   }, 60000);
 
-  test("a render that was never started is not known", () => {
-    expect(getRenderJob("render_does_not_exist")).toBeNull();
-    expect(listRenderJobs().every((job) => job.id !== "render_does_not_exist")).toBe(
-      true,
-    );
+  test("a render that was never started is not known", async () => {
+    expect(await getRenderJob("render_does_not_exist")).toBeNull();
+    expect(
+      (await listRenderJobs()).every((job) => job.id !== "render_does_not_exist"),
+    ).toBe(true);
   });
 
   test("no working folder is left over once the jobs are done", async () => {
@@ -158,6 +159,27 @@ describe("the server render service", () => {
       : [];
     expect(left).toEqual([]);
   });
+
+  test("a finished render is still known after the server restarts", async () => {
+    const bytes = await makeVideo();
+    const job = await startRender({
+      plan: plan(1),
+      files: [{ assetId: "asset_1", name: "one.mp4", bytes }],
+    });
+    expect(await waitForState(job.id, ["completed", "failed"])).toBe("completed");
+
+    // The record is written down beside the file, so a server that restarts
+    // can still answer for the render.
+    const metadata = path.join(ROOT, "holding", `${job.id}.json`);
+    expect(existsSync(metadata)).toBe(true);
+
+    const restored = await readPersistedJobs();
+    expect(restored.some((entry) => entry.id === job.id)).toBe(true);
+
+    const output = await readRenderOutput(job.id);
+    expect(output).not.toBeNull();
+    expect(output?.length ?? 0).toBeGreaterThan(0);
+  }, 150000);
 
   test("the machine will not take more renders than it can run at once", async () => {
     const bytes = await makeVideo();

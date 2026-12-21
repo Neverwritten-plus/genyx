@@ -77,23 +77,97 @@ type Job = ServerRenderJob & {
 
 const jobs = new Map<string, Job>();
 
-function now() {
-  return Date.now();
+/**
+ * The job records that outlive the process.
+ *
+ * A finished render is written next to its file, so a server that restarts
+ * can still answer "that render is ready" and hand back the file, instead of
+ * telling the browser the render is unknown.
+ */
+type PersistedJob = ServerRenderJob & { output: string };
+
+function metadataPath(id: string): string {
+  return path.join(HOLDING, `${id}.json`);
 }
 
-export function getRenderJob(id: string): ServerRenderJob | null {
-  const job = jobs.get(id);
-  if (!job) return null;
+function viewOf(job: Job): ServerRenderJob {
   const { child: _child, dir: _dir, output: _output, ...view } = job;
   return view;
 }
 
-export function listRenderJobs(): ServerRenderJob[] {
+let restored = false;
+
+/**
+ * The render records that are written down on the disk.
+ *
+ * These are the renders that finished and are still being kept, so a server
+ * that has just started can answer for them.
+ */
+export async function readPersistedJobs(): Promise<PersistedJob[]> {
+  const found: PersistedJob[] = [];
+  let files: string[] = [];
+  try {
+    files = await readdir(HOLDING);
+  } catch {
+    return found;
+  }
+  for (const file of files) {
+    if (!file.endsWith(".json")) continue;
+    try {
+      const raw = await readFile(path.join(HOLDING, file), "utf8");
+      const record = JSON.parse(raw) as PersistedJob;
+      if (typeof record?.id === "string") found.push(record);
+    } catch {
+      // A record that cannot be read is left alone.
+    }
+  }
+  return found;
+}
+
+/**
+ * Brings back the renders that finished before the server restarted.
+ *
+ * Only finished renders can be brought back: a render that was still running
+ * when the process stopped left nothing behind to keep.
+ */
+async function restorePersistedJobs(): Promise<void> {
+  if (restored) return;
+  restored = true;
+  for (const record of await readPersistedJobs()) {
+    const id = record.id;
+    if (jobs.has(id)) continue;
+    try {
+      if (record.state !== "completed") continue;
+      const output = path.join(HOLDING, `${id}.mp4`);
+      const info = await stat(output).catch(() => null);
+      if (!info) continue;
+      jobs.set(id, {
+        ...record,
+        output,
+        bytes: info.size,
+        child: null,
+        dir: path.join(ROOT, id),
+      });
+    } catch {
+      // A record that cannot be read is simply not brought back.
+    }
+  }
+}
+function now() {
+  return Date.now();
+}
+
+export async function getRenderJob(id: string): Promise<ServerRenderJob | null> {
+  await restorePersistedJobs();
+  const job = jobs.get(id);
+  if (!job) return null;
+  return viewOf(job);
+}
+
+export async function listRenderJobs(): Promise<ServerRenderJob[]> {
+  await restorePersistedJobs();
   return Array.from(jobs.values())
-    .map((job) => {
-      const { child: _child, dir: _dir, output: _output, ...view } = job;
-      return view;
-    })
+    .map(viewOf)
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
@@ -112,6 +186,11 @@ async function sweepHolding(): Promise<void> {
       const info = await stat(target).catch(() => null);
       if (info && info.mtimeMs < cutoff) {
         await rm(target, { force: true }).catch(() => undefined);
+        // The record that goes with the file goes with it.
+        const other = file.endsWith(".json")
+          ? `${file.slice(0, -".json".length)}.mp4`
+          : `${file.slice(0, -".mp4".length)}.json`;
+        await rm(path.join(HOLDING, other), { force: true }).catch(() => undefined);
       }
     }
   } catch {
@@ -318,6 +397,16 @@ export async function startRender(input: RenderInput): Promise<ServerRenderJob> 
         const info = await stat(held);
         job.bytes = info.size;
         finish(job, "completed", null);
+        // The record is written down, so a server that restarts can still
+        // answer for this render.
+        await writeFile(
+          metadataPath(job.id),
+          JSON.stringify({
+            ...viewOf(job),
+            output: path.basename(held),
+          }),
+          "utf8",
+        ).catch(() => undefined);
       } catch {
         finish(job, "failed", "The finished file could not be kept.");
       } finally {
@@ -326,7 +415,7 @@ export async function startRender(input: RenderInput): Promise<ServerRenderJob> 
     })();
   });
 
-  return getRenderJob(id)!;
+  return (await getRenderJob(id))!;
 }
 
 function finish(job: Job, state: ServerRenderState, error: string | null) {
@@ -378,6 +467,7 @@ export async function clearRenderJobs(): Promise<void> {
   for (const job of jobs.values()) {
     if (job.state === "running" || job.state === "queued") continue;
     if (job.output) await rm(job.output, { force: true }).catch(() => undefined);
+    await rm(metadataPath(job.id), { force: true }).catch(() => undefined);
     await rm(job.dir, { recursive: true, force: true }).catch(() => undefined);
   }
   jobs.clear();
