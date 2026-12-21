@@ -9,6 +9,7 @@ import {
   Redo2,
   Sparkles,
   Undo2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -20,12 +21,20 @@ import {
   drawFrame,
   projectDuration,
 } from "@/lib/editor";
+import { JobManager, isJobCancelled } from "@/lib/reel/jobs";
+import {
+  cancelServerRender,
+  fetchServerRender,
+  followServerRender,
+  startServerRender,
+} from "@/lib/reel/render-client";
 import { cn } from "@/lib/utils";
 
 import { Inspector } from "./inspector";
 import { useMediaEngine } from "./media-engine";
 import { StudioPanel, TAB_ICONS } from "./panels";
 import { PreviewStage } from "./preview-stage";
+import { ProjectMenu } from "./project-menu";
 import { STUDIO_TABS, StudioProvider, useStudio } from "./studio-context";
 import { Timeline } from "./timeline";
 
@@ -38,11 +47,15 @@ function TopBar({
   onExport,
   exporting,
   canExport,
+  onRender,
+  rendering,
 }: {
   onExit?: () => void;
   onExport: () => void;
   exporting: boolean;
   canExport: boolean;
+  onRender: () => void;
+  rendering: boolean;
 }) {
   const {
     project,
@@ -124,6 +137,7 @@ function TopBar({
       </div>
 
       <div className="ml-auto flex items-center gap-1.5">
+        <ProjectMenu />
         <Button
           variant="ghost"
           size="icon"
@@ -146,10 +160,23 @@ function TopBar({
         </Button>
         <Button
           variant="outline"
-          onClick={newProject}
+          onClick={() => void newProject()}
           className="h-8 border-white/15 bg-white/[0.03] px-3 text-[11px] text-white/80 hover:bg-white/10 hover:text-white"
         >
           New
+        </Button>
+        <Button
+          variant="outline"
+          onClick={onRender}
+          disabled={!canExport || rendering || exporting}
+          className="hidden h-8 border-white/15 bg-white/[0.03] px-3 text-[11px] text-white/80 hover:bg-white/10 hover:text-white sm:inline-flex"
+        >
+          {rendering ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Sparkles className="size-3.5" />
+          )}
+          Render file
         </Button>
         <Button
           onClick={onExport}
@@ -215,18 +242,28 @@ function Rail() {
 function ExportOverlay({
   progress,
   url,
+  error,
+  title,
+  note,
+  fileName,
   onClose,
+  onCancel,
 }: {
   progress: number;
   url: string | null;
+  error: string | null;
+  title: string;
+  note: string;
+  fileName: string;
   onClose: () => void;
+  onCancel?: () => void;
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">
       <div className="w-full max-w-md space-y-4 rounded-2xl border border-white/10 bg-[#12121a] p-5 text-white shadow-2xl">
         <div className="flex items-center gap-2">
           <Sparkles className="size-4 text-[#3764db]" />
-          <h2 className="text-sm font-semibold">Export</h2>
+          <h2 className="text-sm font-semibold">{title}</h2>
         </div>
 
         {!url ? (
@@ -237,9 +274,38 @@ function ExportOverlay({
                 style={{ width: `${Math.round(progress * 100)}%` }}
               />
             </div>
-            <p className="text-[11px] text-white/50">
-              Rendering every frame in real time — keep this tab in front.
+            <p
+              data-testid="render-progress"
+              className="text-[11px] text-white/50"
+            >
+              {Math.round(progress * 100)}%
             </p>
+            {error ? (
+              <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] leading-relaxed text-rose-200">
+                {error}
+              </p>
+            ) : (
+              <p className="text-[11px] text-white/50">{note}</p>
+            )}
+            <div className="flex items-center gap-2">
+              {onCancel && (
+                <Button
+                  variant="outline"
+                  onClick={onCancel}
+                  className="h-9 flex-1 border-white/15 bg-white/[0.03] text-white/80 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="size-4" />
+                  Cancel
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                onClick={onClose}
+                className="h-9 flex-1 border-white/15 bg-white/[0.03] text-white/80 hover:bg-white/10 hover:text-white"
+              >
+                Close
+              </Button>
+            </div>
           </>
         ) : (
           <>
@@ -253,7 +319,7 @@ function ExportOverlay({
                 asChild
                 className="h-9 flex-1 bg-[#3764db] text-white hover:bg-[#2e6be5]"
               >
-                <a href={url} download="genyx-studio.webm">
+                <a href={url} download={fileName}>
                   <Download className="size-4" />
                   Download
                 </a>
@@ -266,10 +332,7 @@ function ExportOverlay({
                 Close
               </Button>
             </div>
-            <p className="text-[10px] text-white/40">
-              The export is a WebM file rendered by your browser. No upload
-              happens.
-            </p>
+            <p className="text-[10px] text-white/40">{note}</p>
           </>
         )}
       </div>
@@ -302,9 +365,16 @@ function StudioShell({ onExit }: { onExit?: () => void }) {
   } = useStudio();
 
   const engine = useMediaEngine(project, assets, assetsMap, mediaRef);
+  const jobs = useRef(new JobManager()).current;
   const [exporting, setExporting] = useState(false);
+  const [rendering, setRendering] = useState(false);
   const [progress, setProgress] = useState(0);
   const [exportUrl, setExportUrl] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportTitle, setExportTitle] = useState("Export");
+  const exportJobRef = useRef<string | null>(null);
+  const renderJobRef = useRef<string | null>(null);
+  const renderAbortRef = useRef<AbortController | null>(null);
   const timeRef = useRef(time);
   timeRef.current = time;
 
@@ -322,104 +392,221 @@ function StudioShell({ onExit }: { onExit?: () => void }) {
     setExporting(true);
     setProgress(0);
     setExportUrl(null);
-    setPlaying(false);
-    engine.pauseAll();
+    setExportError(null);
+    setExportTitle("Export");
 
-    const canvas = document.createElement("canvas");
-    canvas.width = project.width;
-    canvas.height = project.height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      setExporting(false);
-      toast.error("Canvas 2D is not available.");
-      return;
-    }
+    const job = jobs.start(
+      "browser-export",
+      "Export",
+      async ({ signal, report }) => {
+        setPlaying(false);
+        engine.pauseAll();
 
-    const audioCtx = engine.ensureAudio();
-    const master = engine.getMaster();
-    let destination: MediaStreamAudioDestinationNode | null = null;
-    if (audioCtx && master) {
-      try {
-        destination = audioCtx.createMediaStreamDestination();
-        master.connect(destination);
-      } catch {
-        destination = null;
-      }
-    }
-
-    const canvasStream = canvas.captureStream(project.fps);
-    const tracks = [...canvasStream.getVideoTracks()];
-    if (destination) tracks.push(...destination.stream.getAudioTracks());
-    const stream = new MediaStream(tracks);
-
-    const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
-      ? "video/webm;codecs=vp9,opus"
-      : "video/webm";
-
-    let recorder: MediaRecorder;
-    try {
-      recorder = new MediaRecorder(stream, {
-        mimeType: mime,
-        videoBitsPerSecond: 8_000_000,
-      });
-    } catch {
-      stream.getTracks().forEach((track) => track.stop());
-      setExporting(false);
-      toast.error("This browser cannot record canvas video. Try Chrome or Edge.");
-      return;
-    }
-
-    const chunks: Blob[] = [];
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) chunks.push(event.data);
-    };
-    const finished = new Promise<Blob>((resolve) => {
-      recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
-    });
-
-    recorder.start(100);
-    const wall = performance.now();
-
-    await new Promise<void>((resolve) => {
-      const tick = () => {
-        const t = (performance.now() - wall) / 1000;
-        if (t >= total) {
-          drawFrame(ctx, project, assetsMap, mediaRef.current, total);
-          engine.syncMedia(total, false);
-          resolve();
-          return;
+        const canvas = document.createElement("canvas");
+        canvas.width = project.width;
+        canvas.height = project.height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          throw new Error("Canvas 2D is not available.");
         }
-        drawFrame(ctx, project, assetsMap, mediaRef.current, t);
-        engine.syncMedia(t, true);
-        setProgress(t / total);
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    });
 
-    recorder.stop();
-    const blob = await finished;
+        const audioCtx = engine.ensureAudio();
+        const master = engine.getMaster();
+        let destination: MediaStreamAudioDestinationNode | null = null;
+        if (audioCtx && master) {
+          try {
+            destination = audioCtx.createMediaStreamDestination();
+            master.connect(destination);
+          } catch {
+            destination = null;
+          }
+        }
 
-    if (destination && master) {
-      try {
-        master.disconnect(destination);
-      } catch {
-        // already disconnected
-      }
-    }
-    stream.getTracks().forEach((track) => track.stop());
-    engine.pauseAll();
-    seek(0);
+        const canvasStream = canvas.captureStream(project.fps);
+        const tracks = [...canvasStream.getVideoTracks()];
+        if (destination) tracks.push(...destination.stream.getAudioTracks());
+        const stream = new MediaStream(tracks);
 
-    const fixed = await fixWebmDuration(blob, total * 1000, { logger: false }).catch(
-      () => blob,
+        const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
+          ? "video/webm;codecs=vp9,opus"
+          : "video/webm";
+
+        let recorder: MediaRecorder;
+        try {
+          recorder = new MediaRecorder(stream, {
+            mimeType: mime,
+            videoBitsPerSecond: 8_000_000,
+          });
+        } catch {
+          stream.getTracks().forEach((track) => track.stop());
+          throw new Error(
+            "This browser cannot record canvas video. Try Chrome or Edge.",
+          );
+        }
+
+        const chunks: Blob[] = [];
+        recorder.ondataavailable = (event) => {
+          if (event.data.size > 0) chunks.push(event.data);
+        };
+        const finished = new Promise<Blob>((resolve) => {
+          recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
+        });
+
+        try {
+          recorder.start(100);
+          const wall = performance.now();
+
+          await new Promise<void>((resolve, reject) => {
+            const tick = () => {
+              if (signal.aborted) {
+                reject(new DOMException("The export was cancelled.", "AbortError"));
+                return;
+              }
+              const t = (performance.now() - wall) / 1000;
+              if (t >= total) {
+                drawFrame(ctx, project, assetsMap, mediaRef.current, total);
+                engine.syncMedia(total, false);
+                resolve();
+                return;
+              }
+              drawFrame(ctx, project, assetsMap, mediaRef.current, t);
+              engine.syncMedia(t, true);
+              report(t / total);
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          });
+
+          recorder.stop();
+          const blob = await finished;
+
+          const fixed = await fixWebmDuration(blob, total * 1000, {
+            logger: false,
+          }).catch(() => blob);
+          const url = URL.createObjectURL(fixed);
+          setExportUrl(url);
+          report(1);
+          return url;
+        } finally {
+          if (destination && master) {
+            try {
+              master.disconnect(destination);
+            } catch {
+              // already disconnected
+            }
+          }
+          if (recorder.state !== "inactive") {
+            try {
+              recorder.stop();
+            } catch {
+              // the recorder is already gone
+            }
+          }
+          stream.getTracks().forEach((track) => track.stop());
+          engine.pauseAll();
+          seek(0);
+        }
+      },
     );
-    const url = URL.createObjectURL(fixed);
-    setExportUrl(url);
-    setProgress(1);
-    setExporting(false);
-    toast.success("Export ready");
+
+    exportJobRef.current = job.id;
+
+    try {
+      await job.promise;
+      toast.success("Export ready");
+    } catch (error) {
+      if (isJobCancelled(error)) {
+        toast.info("The export was cancelled.");
+      } else {
+        toast.error(
+          error instanceof Error ? error.message : "The export did not finish.",
+        );
+      }
+    } finally {
+      setExporting(false);
+    }
   }, [assetsMap, engine, mediaRef, project, seek, setPlaying]);
+
+  /**
+   * Renders the timeline on this machine.
+   *
+   * The timeline and the media it uses are sent to the local server, which
+   * writes a properly encoded file. Nothing leaves the machine, and the
+   * render can be stopped while it runs.
+   */
+  const renderOnServer = useCallback(async () => {
+    const total = projectDuration(project);
+    if (total <= 0) {
+      toast.error("Add a clip to the timeline before rendering.");
+      return;
+    }
+
+    const needed = new Set<string>();
+    for (const clip of project.clips) {
+      if (clip.assetId) needed.add(clip.assetId);
+    }
+    const files = assets
+      .filter((asset) => needed.has(asset.id))
+      .map((asset) => ({ assetId: asset.id, file: asset.file }));
+
+    setRendering(true);
+    setProgress(0);
+    setExportUrl(null);
+    setExportError(null);
+    setExportTitle("Render file");
+
+    const controller = new AbortController();
+    renderAbortRef.current = controller;
+
+    try {
+      const jobId = await startServerRender(
+        {
+          width: project.width,
+          height: project.height,
+          fps: project.fps,
+          clips: project.clips,
+        },
+        files,
+      );
+      renderJobRef.current = jobId;
+
+      await followServerRender(
+        jobId,
+        (status) => {
+          if (typeof status.progress === "number") setProgress(status.progress);
+        },
+        controller.signal,
+      );
+
+      const blob = await fetchServerRender(jobId);
+      setExportUrl(URL.createObjectURL(blob));
+      setProgress(1);
+      toast.success("The file is ready");
+    } catch (error) {
+      if (isJobCancelled(error)) {
+        toast.info("The render was cancelled.");
+      } else {
+        const message =
+          error instanceof Error ? error.message : "The render did not finish.";
+        setExportError(message);
+        toast.error(message);
+      }
+    } finally {
+      setRendering(false);
+      renderAbortRef.current = null;
+    }
+  }, [assets, project]);
+
+  /** Stops whatever export or render is running. */
+  const cancelExport = useCallback(() => {
+    renderAbortRef.current?.abort();
+    if (renderJobRef.current) {
+      void cancelServerRender(renderJobRef.current);
+    }
+    if (exportJobRef.current) {
+      jobs.cancel(exportJobRef.current);
+    }
+  }, [jobs]);
 
   /* ---------------------------------------------------------------- */
   /* Shortcuts                                                         */
@@ -491,6 +678,8 @@ function StudioShell({ onExit }: { onExit?: () => void }) {
         onExport={() => void exportVideo()}
         exporting={exporting}
         canExport={clipCount > 0}
+        onRender={() => void renderOnServer()}
+        rendering={rendering}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -505,13 +694,23 @@ function StudioShell({ onExit }: { onExit?: () => void }) {
         <Inspector />
       </div>
 
-      {(exporting || exportUrl) && (
+      {(exporting || rendering || exportUrl) && (
         <ExportOverlay
           progress={progress}
           url={exportUrl}
+          error={exportError}
+          title={exportTitle}
+          note={
+            exportTitle === "Render file"
+              ? "The file is rendered on this machine. Nothing is uploaded."
+              : "Rendering every frame in real time — keep this tab in front."
+          }
+          fileName={exportTitle === "Render file" ? "genyx-render.mp4" : "genyx-studio.webm"}
+          onCancel={exporting || rendering ? cancelExport : undefined}
           onClose={() => {
             setExportUrl(null);
             setProgress(0);
+            setExportError(null);
           }}
         />
       )}

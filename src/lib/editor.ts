@@ -43,6 +43,18 @@ export type MediaAsset = {
   duration: number;
   width: number;
   height: number;
+  /**
+   * The hash of the file's bytes, once the media workspace has worked it
+   * out. It is what the bytes are stored under, and it is how the studio
+   * knows the same file imported twice is only kept once.
+   */
+  hash?: string;
+  /** The media type read from the file's own bytes. */
+  mimeType?: string;
+  /** True for a file the studio made from another file. */
+  derived?: boolean;
+  /** The asset this one was made from, when it is derived. */
+  sourceAssetId?: string;
 };
 
 export type Clip = {

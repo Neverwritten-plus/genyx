@@ -12,6 +12,7 @@ import {
   Palette,
   Plus,
   Sparkles,
+  Trash2,
   Type,
   Upload,
   Wand2,
@@ -138,7 +139,7 @@ function AssetThumb({ asset }: { asset: MediaAsset }) {
 }
 
 function MediaPanel() {
-  const { assets, addAsset, addAssetToTimeline } = useStudio();
+  const { assets, addAssetToTimeline, removeAsset, importMediaFiles } = useStudio();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -146,22 +147,24 @@ function MediaPanel() {
   const importFiles = useCallback(
     async (files: FileList | File[]) => {
       setBusy(true);
-      const created: MediaAsset[] = [];
-      for (const file of Array.from(files)) {
-        const asset = await assetFromFile(file);
-        if (asset) created.push(asset);
+      let result = { imported: 0, problems: [] as string[] };
+      try {
+        result = await importMediaFiles(Array.from(files));
+      } finally {
+        setBusy(false);
       }
-      setBusy(false);
-      if (created.length === 0) {
+      if (result.problems.length > 0) {
+        toast.error(result.problems.slice(0, 3).join(" "));
+      }
+      if (result.imported > 0) {
+        toast.success(
+          `${result.imported} file${result.imported > 1 ? "s" : ""} imported`,
+        );
+      } else if (result.problems.length === 0) {
         toast.error("Use a video, image or audio file.");
-        return;
       }
-      for (const asset of created) addAsset(asset);
-      toast.success(
-        `${created.length} file${created.length > 1 ? "s" : ""} imported`,
-      );
     },
-    [addAsset],
+    [importMediaFiles],
   );
 
   return (
@@ -225,9 +228,21 @@ function MediaPanel() {
                 <AssetThumb asset={asset} />
               </div>
               <div className="flex items-center gap-1 px-2 py-1.5">
-                <span className="truncate text-[10px] text-white/70">
+                <span
+                  data-testid="media-asset-name"
+                  className="truncate text-[10px] text-white/70"
+                >
                   {asset.name}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => void removeAsset(asset.id)}
+                  className="grid size-6 shrink-0 place-items-center rounded-md bg-white/10 text-white/60 transition hover:bg-red-500/70 hover:text-white"
+                  aria-label={`Remove ${asset.name} from this project`}
+                  title="Remove from this project"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => addAssetToTimeline(asset)}

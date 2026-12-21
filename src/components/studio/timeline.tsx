@@ -349,6 +349,14 @@ export function Timeline() {
           <TooltipContent>Snapping</TooltipContent>
         </Tooltip>
 
+        <span
+          data-testid="project-duration"
+          data-seconds={duration.toFixed(3)}
+          className="ml-2 font-mono text-[11px] tabular-nums text-white/50"
+        >
+          {formatTime(duration)}
+        </span>
+
         <div className="ml-auto flex items-center gap-2">
           <Minus className="size-3 text-white/40" />
           <Slider
@@ -419,6 +427,9 @@ export function Timeline() {
                         key={clip.id}
                         role="button"
                         tabIndex={0}
+                        data-testid="timeline-clip"
+                        data-clip-id={clip.id}
+                        data-clip-kind={clip.kind}
                         onPointerDown={(event) => startDrag(event, clip, "move")}
                         onPointerMove={onPointerMove}
                         onPointerUp={endDrag}

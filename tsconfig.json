@@ -22,6 +22,11 @@
         "name": "next"
       }
     ],
+    "types": [
+      "node",
+      "react",
+      "react-dom"
+    ],
     "paths": {
       "@/*": [
         "./src/*"
@@ -37,6 +42,8 @@
     "**/*.mts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "src/lib/reel/__tests__",
+    "e2e"
   ]
 }

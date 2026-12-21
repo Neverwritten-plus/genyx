@@ -63,16 +63,25 @@ export function mediaKindFromName(name: string): MediaKind | null {
   return null;
 }
 
-/** Builds a timeline-ready asset from a file the user picked. */
-export async function assetFromFile(file: File): Promise<MediaAsset | null> {
-  const kind = mediaKindFor(file) ?? mediaKindFromName(file.name);
-  if (!kind) return null;
+/**
+ * Builds a timeline-ready asset from a file the user picked.
+ *
+ * The kind can be given by the caller when the file's own bytes have
+ * already been checked, which is more reliable than the extension or the
+ * type the operating system reported.
+ */
+export async function assetFromFile(
+  file: File,
+  kind?: MediaKind,
+): Promise<MediaAsset | null> {
+  const mediaKind = kind ?? mediaKindFor(file) ?? mediaKindFromName(file.name);
+  if (!mediaKind) return null;
   const url = URL.createObjectURL(file);
-  const meta = await probeMedia(url, kind);
+  const meta = await probeMedia(url, mediaKind);
   return {
     id: uid("asset"),
     name: file.name,
-    kind,
+    kind: mediaKind,
     url,
     file,
     duration: meta.duration,
