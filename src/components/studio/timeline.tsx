@@ -25,6 +25,7 @@ import {
   formatTime,
 } from "@/lib/editor";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 import { useStudio } from "./studio-context";
 
@@ -93,12 +94,44 @@ export function Timeline() {
     redo,
     canUndo,
     canRedo,
+    importMediaFiles,
+    addAssetToTimeline,
   } = useStudio();
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const dragRef = useRef<DragState | null>(null);
   dragRef.current = drag;
+  const [dropping, setDropping] = useState(false);
+
+  /**
+   * Puts a dropped file on the timeline where it was dropped.
+   *
+   * The file is brought into the project first, so it is kept on the device
+   * like any other, and then put on the timeline at the point the pointer
+   * let go.
+   */
+  const dropFiles = useCallback(
+    async (event: React.DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      setDropping(false);
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (files.length === 0) return;
+
+      const box = scrollRef.current?.getBoundingClientRect();
+      const x = event.clientX - (box?.left ?? 0) + (scrollRef.current?.scrollLeft ?? 0);
+      const at = Math.max(0, x / zoom);
+
+      const result = await importMediaFiles(files);
+      if (result.problems.length > 0) {
+        toast.error(result.problems.slice(0, 3).join(" "));
+      }
+      result.assets.forEach((asset, index) => {
+        addAssetToTimeline(asset, at + index * 0.5);
+      });
+    },
+    [addAssetToTimeline, importMediaFiles, zoom],
+  );
 
   const total = Math.max(duration + 4, 12);
   const width = total * zoom;
@@ -391,7 +424,21 @@ export function Timeline() {
           ))}
         </div>
 
-        <div ref={scrollRef} className="relative min-w-0 flex-1 overflow-x-auto overflow-y-auto">
+        <div
+          ref={scrollRef}
+          className={cn(
+            "relative min-w-0 flex-1 overflow-x-auto overflow-y-auto",
+            dropping && "outline outline-2 -outline-offset-2 outline-[#3764db]",
+          )}
+          data-testid="timeline-dropzone"
+          onDragOver={(event) => {
+            if (!event.dataTransfer?.types?.includes("Files")) return;
+            event.preventDefault();
+            setDropping(true);
+          }}
+          onDragLeave={() => setDropping(false)}
+          onDrop={(event) => void dropFiles(event)}
+        >
           <div className="relative" style={{ width }}>
             {/* Ruler */}
             <div

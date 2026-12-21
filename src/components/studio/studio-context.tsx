@@ -94,6 +94,8 @@ export type StorageStatus = {
 export type ImportResult = {
   imported: number;
   problems: string[];
+  /** The files that were brought in, in the order they were given. */
+  assets: MediaAsset[];
 };
 
 export type StudioContextValue = {
@@ -707,7 +709,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       }
 
       for (const asset of created) addAsset(asset);
-      return { imported: created.length, problems };
+      return { imported: created.length, problems, assets: created };
     },
     [addAsset],
   );

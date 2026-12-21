@@ -138,6 +138,40 @@ async function storedMedia(page: Page) {
   });
 }
 
+/**
+ * Drops a file onto the timeline, the way a person drags one in.
+ *
+ * The browser cannot be told to drag a file from the disk, so the file is
+ * handed to the page and dropped as a real file event.
+ */
+async function dropOnTimeline(page: Page, file: string, atX = 60) {
+  const bytes = await readFile(file);
+  await page.evaluate(
+    ({ base64, name, x }) => {
+      const raw = atob(base64);
+      const array = new Uint8Array(raw.length);
+      for (let index = 0; index < raw.length; index += 1) {
+        array[index] = raw.charCodeAt(index);
+      }
+      const dropped = new File([array], name, { type: "video/mp4" });
+      const transfer = new DataTransfer();
+      transfer.items.add(dropped);
+      const target = document.querySelector("[data-testid='timeline-dropzone']");
+      if (!target) throw new Error("The timeline has nowhere to drop onto.");
+      const box = target.getBoundingClientRect();
+      const event = new DragEvent("drop", {
+        bubbles: true,
+        cancelable: true,
+        clientX: box.left + x,
+        clientY: box.top + 20,
+      });
+      Object.defineProperty(event, "dataTransfer", { value: transfer });
+      target.dispatchEvent(event);
+    },
+    { base64: bytes.toString("base64"), name: file.split("/").pop() ?? "one.mp4", x: atX },
+  );
+}
+
 /** The plan the studio would send to the server for its current timeline. */
 function renderPlan(seconds: number) {
   return {
@@ -537,6 +571,25 @@ test.describe("the media workspace", () => {
     expect(existsSync(nodePath.join(tmpdir(), "genyx-reel", jobId as string))).toBe(
       false,
     );
+  });
+
+  test("a file dropped on the timeline lands on it", async ({ page }, testInfo) => {
+    const dir = testInfo.outputDir;
+    const clip = nodePath.join(dir, "one.mp4");
+    await makeVideo(clip, 2, [200, 40, 40]);
+
+    await page.goto(`${STUDIO}/studio`);
+    await expect(page.getByTestId("save-status")).toBeVisible();
+
+    await dropOnTimeline(page, clip);
+
+    // The file is brought in and put on the timeline where it was dropped.
+    await expect(timelineClips(page)).toHaveCount(1);
+    await expect(assetName(page, "one.mp4")).toBeVisible();
+    await waitForSaved(page);
+
+    // And it is kept on the device like any other media.
+    expect((await storedMedia(page)).length).toBe(1);
   });
 
   test("takes a file out of the project and frees its bytes", async ({
