@@ -584,6 +584,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
               ? "The file was removed from the device."
               : `${swept} files were removed from the device.`,
           );
+        } else if (asset.hash && (await readMedia(asset.hash))) {
+          // The bytes are still here because another project is using the
+          // same file, and the person should be told rather than left
+          // wondering why the space was not freed.
+          toast.info("The file was removed here, and kept for another project.");
         }
       } catch (error) {
         toast.error(describeError(error).message);

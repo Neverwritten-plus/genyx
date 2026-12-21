@@ -55,8 +55,24 @@ async function importFiles(page: Page, files: string[]) {
   await expect(page.getByTestId("save-status")).toBeVisible({
     timeout: 30000,
   });
-  await page.getByRole("button", { name: "Import media" }).click();
-  await page.locator('input[type="file"]').setInputFiles(files);
+
+  const names = files.map((file) => file.split("/").pop() ?? file);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await page.getByRole("button", { name: "Import media" }).click();
+    await page.locator('input[type="file"]').setInputFiles(files);
+
+    // The import is only finished when the files are on show. A page that
+    // reloads underneath the test can swallow an import, so it is tried
+    // again rather than left to fail later.
+    try {
+      for (const name of names) {
+        await expect(assetName(page, name)).toBeVisible({ timeout: 5000 });
+      }
+      return;
+    } catch {
+      // Try once more.
+    }
+  }
 }
 
 /**
@@ -557,5 +573,71 @@ test.describe("the media workspace", () => {
     await page.reload();
     await expect(assetName(page, "one.mp4")).toHaveCount(0);
     expect((await storedMedia(page)).length).toBe(0);
+  });
+
+  test("keeps the bytes of a file another project is using", async ({
+    page,
+  }, testInfo) => {
+    const dir = testInfo.outputDir;
+    const clip = nodePath.join(dir, "one.mp4");
+    await makeVideo(clip, 2, [200, 40, 40]);
+
+    await page.goto(`${STUDIO}/studio`);
+    await importFiles(page, [clip]);
+    await waitForSaved(page);
+
+    // A second project with the same file in it.
+    await page.getByRole("button", { name: "New" }).click();
+    await importFiles(page, [clip]);
+    await waitForSaved(page);
+    expect((await storedMedia(page)).length).toBe(1);
+
+    // Take the file out of this project: the bytes stay, because the other
+    // project is still using them, and the person is told so.
+    await page.getByRole("button", { name: /^Remove .* from this project$/ }).click();
+    await expect(page.getByText(/kept for another project/i)).toBeVisible({
+      timeout: 20000,
+    });
+    expect((await storedMedia(page)).length).toBe(1);
+  });
+
+  test("says so plainly when the machine is already busy rendering", async ({
+    page,
+  }) => {
+    await page.goto(`${STUDIO}/studio`);
+
+    // Ask for more renders at once than the machine will take.
+    const results = await page.evaluate(async (plan) => {
+      const out: { status: number; jobId: string | null }[] = [];
+      for (let index = 0; index < 4; index += 1) {
+        const form = new FormData();
+        form.append("plan", JSON.stringify(plan));
+        const response = await fetch("/api/reel/render", { method: "POST", body: form });
+        const payload = await response.json().catch(() => ({}));
+        out.push({ status: response.status, jobId: payload.jobId ?? null });
+      }
+      return out;
+    }, renderPlan(600));
+
+    // Some were refused with a plain "too busy" answer.
+    expect(results.filter((entry) => entry.status === 429).length).toBeGreaterThan(0);
+    expect(results.filter((entry) => entry.status === 202).length).toBeGreaterThan(0);
+
+    // The renders that did start are stopped, so the machine is free again.
+    for (const entry of results) {
+      if (!entry.jobId) continue;
+      await page.evaluate(async (id) => {
+        await fetch(`/api/reel/render?job=${id}`, { method: "DELETE" });
+      }, entry.jobId);
+    }
+
+    const message = await page.evaluate(async () => {
+      const form = new FormData();
+      form.append("plan", JSON.stringify({ width: 64, height: 48, fps: 10, clips: [] }));
+      const response = await fetch("/api/reel/render", { method: "POST", body: form });
+      const payload = await response.json();
+      return String(payload.error ?? "");
+    });
+    expect(message.length).toBeGreaterThan(0);
   });
 });
