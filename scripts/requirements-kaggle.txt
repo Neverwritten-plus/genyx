@@ -1,0 +1,14 @@
+# Dependencies for the Kaggle tooling.
+#
+# The scripts in scripts/ that talk to Kaggle (kaggle_push.py) use the
+# official command line, which supports API tokens (>= 1.8):
+#
+#   python -m pip install -r scripts/requirements-kaggle.txt
+#
+# The token is read from the environment:
+#
+#   KAGGLE_API_TOKEN=<your token>
+#
+# It is the same token the app's own scripts expect, and it is never written
+# into a file that is committed.
+kaggle>=1.8
