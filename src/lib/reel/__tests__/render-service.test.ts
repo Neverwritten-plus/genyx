@@ -15,6 +15,8 @@ import path from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
 
 import {
+  MAX_CONCURRENT_RENDERS,
+  RenderBusyError,
   cancelRenderJob,
   clearRenderJobs,
   getRenderJob,
@@ -156,4 +158,30 @@ describe("the server render service", () => {
       : [];
     expect(left).toEqual([]);
   });
+
+  test("the machine will not take more renders than it can run at once", async () => {
+    const bytes = await makeVideo();
+    const started: string[] = [];
+    let refused = 0;
+
+    for (let index = 0; index < MAX_CONCURRENT_RENDERS + 1; index += 1) {
+      try {
+        const job = await startRender({
+          plan: plan(120),
+          files: [{ assetId: "asset_1", name: "one.mp4", bytes }],
+        });
+        started.push(job.id);
+      } catch (error) {
+        expect(error).toBeInstanceOf(RenderBusyError);
+        refused += 1;
+      }
+    }
+
+    expect(started.length).toBe(MAX_CONCURRENT_RENDERS);
+    expect(refused).toBe(1);
+
+    for (const id of started) {
+      await cancelRenderJob(id);
+    }
+  }, 120000);
 });

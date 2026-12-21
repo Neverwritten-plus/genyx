@@ -15,6 +15,7 @@
   },
   "include": [
     "src/lib/reel/__tests__/**/*.ts",
+    "src/lib/server/__tests__/**/*.ts",
     "e2e/**/*.ts"
   ],
   "exclude": [

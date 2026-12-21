@@ -17,7 +17,8 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -34,8 +35,20 @@ export const MAX_FILE_BYTES = 256 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 export const MAX_PLAN_BYTES = 512 * 1024;
 export const MAX_RENDER_SECONDS = 600;
+/** How many renders may run at the same time on this machine. */
+export const MAX_CONCURRENT_RENDERS = 2;
 /** How long a finished file is kept before it is swept away. */
 export const HOLDING_MS = 60 * 60 * 1000;
+/** How long a job folder left behind by an earlier run is kept. */
+export const STALE_JOB_MS = 6 * 60 * 60 * 1000;
+
+/** Raised when the machine is already busy with other renders. */
+export class RenderBusyError extends Error {
+  constructor() {
+    super("This machine is already busy with other renders.");
+    this.name = "RenderBusyError";
+  }
+}
 
 export type ServerRenderState =
   | "queued"
@@ -106,6 +119,54 @@ async function sweepHolding(): Promise<void> {
   }
 }
 
+/**
+ * Removes job folders left behind by an earlier run of the server.
+ *
+ * The job records live in memory, so a folder whose job is no longer known
+ * can only be left over from a process that has since stopped. They are
+ * swept once the folder is old enough that no live job could still own it.
+ */
+async function sweepStaleJobs(): Promise<void> {
+  try {
+    const entries = await readdir(ROOT, { withFileTypes: true }).catch(
+      () => [] as Dirent[],
+    );
+    const cutoff = now() - STALE_JOB_MS;
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name === "holding") continue;
+      const target = path.join(ROOT, entry.name);
+      const info = await stat(target).catch(() => null);
+      if (info && info.mtimeMs < cutoff) {
+        await rm(target, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
+  } catch {
+    // A sweep that fails is not worth failing a render over.
+  }
+}
+
+/**
+ * Checks that what the compositor wrote really is an MP4.
+ *
+ * A file that is empty, or that is not an MP4 at all, is a failure rather
+ * than a finished render: the person should not be handed a broken file.
+ */
+async function isPlayableMp4(file: string): Promise<boolean> {
+  const info = await stat(file).catch(() => null);
+  if (!info || info.size < 16) return false;
+  const handle = await open(file, "r").catch(() => null);
+  if (!handle) return false;
+  try {
+    const head = Buffer.alloc(16);
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+    if (bytesRead < head.length) return false;
+    return head.subarray(4, 8).toString("latin1") === "ftyp";
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
 export type RenderInput = {
   plan: unknown;
   files: { assetId: string; name: string; bytes: Buffer }[];
@@ -122,6 +183,14 @@ export async function startRender(input: RenderInput): Promise<ServerRenderJob> 
   await mkdir(ROOT, { recursive: true });
   await mkdir(HOLDING, { recursive: true });
   void sweepHolding();
+  void sweepStaleJobs();
+
+  const busy = Array.from(jobs.values()).filter(
+    (job) => job.state === "queued" || job.state === "running",
+  ).length;
+  if (busy >= MAX_CONCURRENT_RENDERS) {
+    throw new RenderBusyError();
+  }
 
   const id = `render_${now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   const dir = path.join(ROOT, id);
@@ -239,6 +308,11 @@ export async function startRender(input: RenderInput): Promise<ServerRenderJob> 
     const held = path.join(HOLDING, `${job.id}.mp4`);
     void (async () => {
       try {
+        if (!(await isPlayableMp4(outputPath))) {
+          finish(job, "failed", "The render did not produce a usable video file.");
+          await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+          return;
+        }
         await rename(outputPath, held);
         job.output = held;
         const info = await stat(held);

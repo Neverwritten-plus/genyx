@@ -214,6 +214,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const createdAtRef = useRef(Date.now());
   /** Set while a project is being loaded, so loading is not mistaken for editing. */
   const loadingRef = useRef(false);
+  /** Resolved once the studio has finished opening the project it was asked for. */
+  const readyRef = useRef<Promise<void>>(Promise.resolve());
+  const readyResolveRef = useRef<(() => void) | null>(null);
+  const readyFlagRef = useRef(false);
 
   const commit = useCallback((updater: (project: Project) => Project) => {
     const current = projectRef.current;
@@ -521,9 +525,17 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   );
 
   const addAsset = useCallback((asset: MediaAsset) => {
-    setAssets((current) =>
-      current.some((item) => item.id === asset.id) ? current : [...current, asset],
-    );
+    const add = () =>
+      setAssets((current) =>
+        current.some((item) => item.id === asset.id) ? current : [...current, asset],
+      );
+    // A file brought in before the studio has opened its project waits, so it
+    // is not lost when the project on disk takes its place.
+    if (readyFlagRef.current) {
+      add();
+      return;
+    }
+    void readyRef.current.then(add);
   }, []);
 
   const addAssetToTimeline = useCallback(
@@ -663,6 +675,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
    */
   const importMediaFiles = useCallback(
     async (files: File[]): Promise<ImportResult> => {
+      // Wait until the studio has finished opening the project it was asked
+      // for. Otherwise the imported files would be put into a project that is
+      // about to be replaced by the one on disk, and would quietly vanish.
+      await readyRef.current;
+
       const created: MediaAsset[] = [];
       const problems: string[] = [];
 
@@ -714,6 +731,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    // Anything that changes the studio waits for this, so work cannot be
+    // started before the project on screen is the one that has been loaded.
+    readyRef.current = new Promise<void>((resolve) => {
+      readyResolveRef.current = resolve;
+    });
     void (async () => {
       try {
         const list = await listProjects();
@@ -740,6 +762,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         // A device that cannot store projects is something the person has
         // to be told about, not something to fail quietly.
         toast.error(message);
+      } finally {
+        // The studio is ready, even if what it found was a problem: work can
+        // still be done, and the person has been told about it.
+        readyFlagRef.current = true;
+        readyResolveRef.current?.();
       }
     })();
     return () => {

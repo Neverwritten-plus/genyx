@@ -7,6 +7,7 @@ import {
   MAX_FILE_BYTES,
   MAX_PLAN_BYTES,
   MAX_TOTAL_BYTES,
+  RenderBusyError,
   cancelRenderJob,
   getRenderJob,
   readRenderOutput,
@@ -125,7 +126,10 @@ export async function POST(request: Request) {
       202,
       { "X-Genyx-Render-Job": job.id },
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof RenderBusyError) {
+      return json({ error: error.message }, 429);
+    }
     return json({ error: "The render could not be started." }, 500);
   }
 }

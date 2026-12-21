@@ -3,6 +3,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { homedir } from "node:os";
 import { withBrandHeaders } from "@/lib/brand-headers";
+import { UnsafeTargetError, safeFetch } from "@/lib/server/safe-fetch";
 
 export const runtime = "nodejs";
 export const maxDuration = 900;
@@ -42,6 +43,27 @@ function base(url: string) {
 
 const TRANSIENT_STATUS = new Set([502, 503, 504]);
 
+/**
+ * Asks the worker something, over a URL that has been checked.
+ *
+ * The URL comes from the browser, so it is put through the same checks every
+ * time: only http and https, and only a host whose addresses are on the
+ * public internet. A worker running on the developer's own machine can still
+ * be used by setting `GENYX_ALLOW_PRIVATE_TARGETS=1`.
+ */
+async function fetchWorker(
+  target: string,
+  init: { method?: string; headers?: Record<string, string>; body?: BodyInit } = {},
+  timeoutMs = 30_000,
+): Promise<Response> {
+  return safeFetch(target, {
+    method: init.method ?? "GET",
+    headers: init.headers,
+    body: init.body ?? null,
+    timeoutMs,
+  });
+}
+
 async function fetchWithRetry(
   target: string,
   init: RequestInit,
@@ -50,9 +72,17 @@ async function fetchWithRetry(
 ): Promise<Response> {
   let lastError: unknown = null;
   let lastResponse: Response | null = null;
-  for (let attempt = 0; attempt < attempts; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
-      const response = await fetch(target, init);
+      const response = await fetchWorker(
+        target,
+        {
+          method: init.method,
+          headers: init.headers as Record<string, string> | undefined,
+          body: init.body as BodyInit | undefined,
+        },
+        45_000,
+      );
       if (!TRANSIENT_STATUS.has(response.status)) return response;
       lastResponse = response;
     } catch (error) {
@@ -98,6 +128,9 @@ export async function GET(request: Request) {
         { signal: AbortSignal.timeout(45_000), cache: "no-store" },
       );
     } catch (error) {
+      if (error instanceof UnsafeTargetError) {
+        return NextResponse.json({ error: error.message }, { status: 400 });
+      }
       return NextResponse.json(
         {
           error: `Could not reach the worker: ${
@@ -157,10 +190,11 @@ export async function GET(request: Request) {
   }
 
   try {
-    const response = await fetch(`${base(url)}/health`, {
-      signal: AbortSignal.timeout(10_000),
-      cache: "no-store",
-    });
+    const response = await fetchWorker(
+      `${base(url)}/health`,
+      {},
+      10_000,
+    );
     if (!response.ok) {
       return NextResponse.json(
         { reachable: false, url, error: `The worker returned ${response.status}.` },
@@ -170,6 +204,12 @@ export async function GET(request: Request) {
     const data = (await response.json()) as Record<string, unknown>;
     return NextResponse.json({ reachable: true, url, ...data });
   } catch (error) {
+    if (error instanceof UnsafeTargetError) {
+      return NextResponse.json(
+        { reachable: false, url, error: error.message },
+        { status: 200 },
+      );
+    }
     return NextResponse.json(
       {
         reachable: false,
@@ -238,14 +278,19 @@ export async function POST(request: Request) {
 
   let response: Response;
   try {
-    response = await fetch(`${base(url)}/v1/jobs`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(30_000),
-      cache: "no-store",
-    });
+    response = await fetchWorker(
+      `${base(url)}/v1/jobs`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      30_000,
+    );
   } catch (error) {
+    if (error instanceof UnsafeTargetError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     return NextResponse.json(
       {
         error: `Could not reach the Colab worker: ${

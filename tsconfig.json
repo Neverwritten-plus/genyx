@@ -44,6 +44,7 @@
   "exclude": [
     "node_modules",
     "src/lib/reel/__tests__",
+    "src/lib/server/__tests__",
     "e2e"
   ]
 }
