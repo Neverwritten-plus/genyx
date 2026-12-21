@@ -21,6 +21,8 @@
  */
 
 import { lookup } from "node:dns/promises";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 
 export const ALLOW_PRIVATE_ENV = "GENYX_ALLOW_PRIVATE_TARGETS";
@@ -187,6 +189,154 @@ export type SafeFetchOptions = {
   timeoutMs?: number;
 };
 
+type CheckedTarget = {
+  url: URL;
+  /** The address the connection is pinned to, when one could be worked out. */
+  address: string | null;
+};
+
+/**
+ * Checks a URL and works out which address to talk to.
+ *
+ * The address is looked up once, here, and the connection is then made to
+ * that address. The name is not looked up again when the connection is
+ * opened, so a name that changes its answer between the check and the
+ * request cannot send the server somewhere else.
+ */
+async function checkTarget(raw: string): Promise<CheckedTarget> {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new UnsafeTargetError("That address is not a valid URL.");
+  }
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new UnsafeTargetError("Only http and https addresses can be reached.");
+  }
+  if (url.username || url.password) {
+    throw new UnsafeTargetError("That address must not carry credentials.");
+  }
+  if (!url.hostname) {
+    throw new UnsafeTargetError("That address has no host in it.");
+  }
+
+  const hostname = url.hostname.toLowerCase();
+  if (!privateTargetsAllowed()) {
+    if (hostname === "localhost" || hostname.endsWith(".localhost")) {
+      throw new UnsafeTargetError("That address points at this machine.");
+    }
+  }
+
+  let addresses: string[];
+  try {
+    addresses = await resolveAddresses(url.hostname);
+  } catch {
+    throw new UnsafeTargetError("That host could not be looked up.");
+  }
+  if (addresses.length === 0) {
+    throw new UnsafeTargetError("That host could not be looked up.");
+  }
+
+  if (!privateTargetsAllowed()) {
+    for (const address of addresses) {
+      if (isPrivateAddress(address)) {
+        throw new UnsafeTargetError(
+          "That address is on a private network. A worker on your own machine can be allowed with GENYX_ALLOW_PRIVATE_TARGETS=1.",
+        );
+      }
+    }
+  }
+
+  return { url, address: addresses[0] };
+}
+
+/**
+ * Makes one request to a target, to the address that was checked.
+ *
+ * The name in the address is kept for the certificate and the `Host` header,
+ * but the connection itself is made to the address that was checked, so a
+ * name that answers differently the second time cannot move the request.
+ */
+async function pinnedRequest(
+  target: CheckedTarget,
+  options: SafeFetchOptions,
+): Promise<Response> {
+  const request =
+    target.url.protocol === "https:" ? httpsRequest : httpRequest;
+  const address = target.address;
+  const hostname = target.url.hostname;
+
+  return new Promise<Response>((resolve, reject) => {
+    const req = request(
+      {
+        protocol: target.url.protocol,
+        hostname,
+        port: target.url.port || (target.url.protocol === "https:" ? 443 : 80),
+        path: `${target.url.pathname}${target.url.search}`,
+        method: options.method ?? "GET",
+        headers: options.headers,
+        servername: hostname,
+        // The connection goes to the address that was checked, not to
+        // whatever the name answers with now.
+        lookup: (
+          _host: string,
+          lookupOptions: { all?: boolean } | unknown,
+          callback: (
+            error: NodeJS.ErrnoException | null,
+            address: string | { address: string; family: number }[],
+            family?: number,
+          ) => void,
+        ) => {
+          if (!address) {
+            callback(new Error("No address to connect to."), "", 0);
+            return;
+          }
+          const family = isIP(address);
+          const wantsAll =
+            typeof lookupOptions === "object" &&
+            lookupOptions !== null &&
+            (lookupOptions as { all?: boolean }).all === true;
+          if (wantsAll) {
+            callback(null, [{ address, family }]);
+            return;
+          }
+          callback(null, address, family);
+        },
+        timeout: options.timeoutMs ?? 30_000,
+      },
+      (response: import("node:http").IncomingMessage) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("end", () => {
+          const body = Buffer.concat(chunks);
+          resolve(
+            new Response(new Uint8Array(body), {
+              status: response.statusCode ?? 502,
+              headers: response.headers as Record<string, string>,
+            }),
+          );
+        });
+        response.on("error", reject);
+      },
+    );
+
+    req.on("timeout", () => {
+      req.destroy(new Error("The request timed out."));
+    });
+    req.on("error", reject);
+
+    if (options.body) {
+      req.write(
+        typeof options.body === "string"
+          ? options.body
+          : Buffer.from(new Uint8Array(options.body as ArrayBuffer)),
+      );
+    }
+    req.end();
+  });
+}
+
 /**
  * Fetches a URL after checking it, and checks every redirect it is given.
  *
@@ -198,19 +348,11 @@ export async function safeFetch(
   options: SafeFetchOptions = {},
 ): Promise<Response> {
   const maxRedirects = options.maxRedirects ?? 3;
-  const timeoutMs = options.timeoutMs ?? 30_000;
   let target = raw;
 
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
-    const url = await assertSafeTarget(target);
-    const response = await fetch(url, {
-      method: options.method ?? "GET",
-      headers: options.headers,
-      body: options.body ?? null,
-      redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
-      cache: "no-store",
-    });
+    const checked = await checkTarget(target);
+    const response = await pinnedRequest(checked, options);
 
     const location = response.headers.get("location");
     const isRedirect = response.status >= 300 && response.status < 400 && location;
@@ -219,7 +361,7 @@ export async function safeFetch(
     if (hop === maxRedirects) {
       throw new UnsafeTargetError("That address redirected too many times.");
     }
-    target = new URL(location, url).toString();
+    target = new URL(location, checked.url).toString();
   }
 
   throw new UnsafeTargetError("That address redirected too many times.");

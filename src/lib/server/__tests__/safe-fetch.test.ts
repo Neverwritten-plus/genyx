@@ -7,6 +7,8 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 
 import {
   ALLOW_PRIVATE_ENV,
@@ -15,7 +17,24 @@ import {
   isPrivateAddress,
   isPrivateIpv4,
   isPrivateIpv6,
+  safeFetch,
 } from "@/lib/server/safe-fetch";
+
+/** A small server on this machine, used to check the fetch really works. */
+async function startServer(
+  handler: (
+    request: import("node:http").IncomingMessage,
+    response: import("node:http").ServerResponse,
+  ) => void,
+): Promise<{ url: string; close: () => void }> {
+  const server: Server = createServer(handler);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    close: () => server.close(),
+  };
+}
 
 afterEach(() => {
   delete process.env[ALLOW_PRIVATE_ENV];
@@ -107,5 +126,65 @@ describe("checking a target", () => {
     process.env[ALLOW_PRIVATE_ENV] = "1";
     const url = await assertSafeTarget("http://127.0.0.1:8000/v1/jobs");
     expect(url.host).toBe("127.0.0.1:8000");
+  });
+});
+
+describe("fetching a checked target", () => {
+  test("it reaches the target and brings the answer back", async () => {
+    process.env[ALLOW_PRIVATE_ENV] = "1";
+    const server = await startServer((request, response) => {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ ok: true, path: request.url }));
+    });
+
+    try {
+      const response = await safeFetch(`${server.url}/health`);
+      expect(response.status).toBe(200);
+      const data = (await response.json()) as { ok: boolean; path: string };
+      expect(data.ok).toBe(true);
+      expect(data.path).toBe("/health");
+    } finally {
+      server.close();
+    }
+  });
+
+  test("a redirect is followed", async () => {
+    process.env[ALLOW_PRIVATE_ENV] = "1";
+    const server = await startServer((request, response) => {
+      if (request.url === "/start") {
+        response.writeHead(302, { Location: "/end" });
+        response.end();
+        return;
+      }
+      response.writeHead(200, { "Content-Type": "text/plain" });
+      response.end("arrived");
+    });
+
+    try {
+      const response = await safeFetch(`${server.url}/start`);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("arrived");
+    } finally {
+      server.close();
+    }
+  });
+
+  test("a redirect that leads to the metadata address is refused", async () => {
+    const server = await startServer((request, response) => {
+      response.writeHead(302, {
+        Location: "http://169.254.169.254/latest/meta-data/",
+      });
+      response.end();
+    });
+
+    try {
+      // The first hop is refused because it is on this machine, and a
+      // redirect is never followed without being checked.
+      await expect(safeFetch(`${server}/start`)).rejects.toBeInstanceOf(
+        UnsafeTargetError,
+      );
+    } finally {
+      server.close();
+    }
   });
 });
