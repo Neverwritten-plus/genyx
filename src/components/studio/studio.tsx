@@ -47,15 +47,15 @@ function TopBar({
   onExport,
   exporting,
   canExport,
-  onRender,
-  rendering,
+  onRecord,
+  recording,
 }: {
   onExit?: () => void;
   onExport: () => void;
   exporting: boolean;
   canExport: boolean;
-  onRender: () => void;
-  rendering: boolean;
+  onRecord: () => void;
+  recording: boolean;
 }) {
   const {
     project,
@@ -165,18 +165,18 @@ function TopBar({
         >
           New
         </Button>
-        <Button
+<Button
           variant="outline"
-          onClick={onRender}
-          disabled={!canExport || rendering || exporting}
-          className="hidden h-8 border-white/15 bg-white/[0.03] px-3 text-[11px] text-white/80 hover:bg-white/10 hover:text-white sm:inline-flex"
+          onClick={onRecord}
+          disabled={!canExport || recording || exporting}
+          className="hidden h-8 border-white/15 bg-white/[0.03] px-3 text-[11px] text-white/80 hover:bg-white/10 sm:inline-flex"
         >
-          {rendering ? (
+          {recording ? (
             <Loader2 className="size-3.5 animate-spin" />
           ) : (
             <Sparkles className="size-3.5" />
           )}
-          Render file
+          Record in browser
         </Button>
         <Button
           onClick={onExport}
@@ -393,7 +393,7 @@ function StudioShell({ onExit }: { onExit?: () => void }) {
     setProgress(0);
     setExportUrl(null);
     setExportError(null);
-    setExportTitle("Export");
+    setExportTitle("Record in browser");
 
     const job = jobs.start(
       "browser-export",
@@ -553,7 +553,7 @@ function StudioShell({ onExit }: { onExit?: () => void }) {
     setProgress(0);
     setExportUrl(null);
     setExportError(null);
-    setExportTitle("Render file");
+    setExportTitle("Export");
 
     const controller = new AbortController();
     renderAbortRef.current = controller;
@@ -590,12 +590,20 @@ function StudioShell({ onExit }: { onExit?: () => void }) {
           error instanceof Error ? error.message : "The render did not finish.";
         setExportError(message);
         toast.error(message);
+        // The server could not do it. Rather than leaving the person with
+        // nothing, the browser records the same timeline instead, which
+        // always works but takes as long as the video is.
+        if (!message.toLowerCase().includes("cancel")) {
+          toast.info("Recording in the browser instead — keep this tab in front.");
+          setExportError(null);
+          await exportVideo();
+        }
       }
     } finally {
       setRendering(false);
       renderAbortRef.current = null;
     }
-  }, [assets, project]);
+  }, [assets, exportVideo, project]);
 
   /** Stops whatever export or render is running. */
   const cancelExport = useCallback(() => {
@@ -675,11 +683,11 @@ function StudioShell({ onExit }: { onExit?: () => void }) {
     <div className="flex h-screen flex-col overflow-hidden bg-[#090b18] text-white">
       <TopBar
         onExit={onExit}
-        onExport={() => void exportVideo()}
-        exporting={exporting}
+        onExport={() => void renderOnServer()}
+        exporting={rendering}
         canExport={clipCount > 0}
-        onRender={() => void renderOnServer()}
-        rendering={rendering}
+        onRecord={() => void exportVideo()}
+        recording={exporting}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -701,11 +709,11 @@ function StudioShell({ onExit }: { onExit?: () => void }) {
           error={exportError}
           title={exportTitle}
           note={
-            exportTitle === "Render file"
+            exportTitle === "Export"
               ? "The file is rendered on this machine. Nothing is uploaded."
               : "Rendering every frame in real time — keep this tab in front."
           }
-          fileName={exportTitle === "Render file" ? "genyx-render.mp4" : "genyx-studio.webm"}
+          fileName={exportTitle === "Export" ? "genyx-render.mp4" : "genyx-studio.webm"}
           onCancel={exporting || rendering ? cancelExport : undefined}
           onClose={() => {
             setExportUrl(null);
